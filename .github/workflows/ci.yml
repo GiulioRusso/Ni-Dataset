@@ -25,6 +25,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        # ubuntu-latest (26.04) no longer offers Python 3.9
+        exclude:
+          - {os: ubuntu-latest, python-version: "3.9"}
+        include:
+          - {os: ubuntu-24.04, python-version: "3.9"}
     env:
       MPLBACKEND: Agg
     steps:
