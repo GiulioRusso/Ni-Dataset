@@ -15,8 +15,9 @@ apply_transform(
     transform_path: str,
     reference_path: str,
     output_path: str,
-    interpolation: str = "linear",
-    debug: bool = False
+    interpolation: str = 'linear',
+    debug: bool = False,
+    fill_value: Optional[float] = None
 ) -> str
 ```
 
@@ -36,6 +37,7 @@ The output is saved as `<PREFIX>_transformed.nii.gz`.
 | `output_path`    | `str`  | *required* | Directory where the transformed volume will be saved.                               |
 | `interpolation`  | `str`  | `"linear"` | Interpolation method: `"linear"`, `"nearest"`, or `"bspline"`.                      |
 | `debug`          | `bool` | `False`    | If `True`, logs the output path.                                                    |
+| `fill_value` | `float` | `None` | Value for voxels outside the input image. `None` uses the input minimum (air stays air on CT). |
 
 ## Returns
 
@@ -76,6 +78,16 @@ apply_transform(
     output_path="transformed/"
 )
 # Output: transformed/any_volume_transformed.nii.gz
+```
+
+![A scan moved by a saved transform](../../images/ops/apply_transform.png)
+
+*The green outline is where the brain was before.*
+
+Command line:
+
+```bash
+nii apply-transform scan.nii.gz out/ --transform scan_transformation.tfm --reference scan_registered.nii.gz
 ```
 
 ### Transform a Label Map

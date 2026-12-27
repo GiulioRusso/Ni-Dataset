@@ -14,12 +14,12 @@ overlay_mask_on_volume(
     nii_path: str,
     mask_path: str,
     output_path: str,
-    view: str = "axial",
+    view: str = 'axial',
     alpha: float = 0.4,
-    colormap: str = "jet",
-    output_format: str = "png",
+    colormap: str = 'jet',
+    output_format: str = 'png',
     debug: bool = False
-) -> List[str]
+) -> list[str]
 ```
 
 ## Overview
@@ -33,6 +33,8 @@ This is useful for:
 - Creating training data visualizations
 
 Each slice is saved as an individual image file.
+
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
 
 ## Parameters
 
@@ -90,6 +92,16 @@ paths = overlay_mask_on_volume(
     output_path="overlays/"
 )
 print(f"Generated {len(paths)} overlay images")
+```
+
+![Lesion mask drawn over the scan](../../images/ops/overlay_mask_on_volume.png)
+
+*The coloured regions are the mask.*
+
+Command line:
+
+```bash
+nii overlay scan.nii.gz out/ --mask mask.nii.gz
 ```
 
 ### Custom Colormap and Opacity

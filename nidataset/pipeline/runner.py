@@ -34,7 +34,7 @@ _FSL_HINT = (
 
 
 class PipelineError(RuntimeError):
-    """Raised when a step fails at run time. The manifest is still written."""
+    """Raised when a step fails or produces no outputs. The manifest is still written."""
 
 
 @dataclass
@@ -92,6 +92,9 @@ def plan(cfg: PipelineConfig) -> list[Call]:
                             f"{where}: unknown placeholder {{{exc.args[0]}}} in '{key}'; available: {sorted(ctx)}"
                         )
                         continue
+                    except (ValueError, IndexError, AttributeError, TypeError) as exc:
+                        problems.append(f"{where}: malformed braces in '{key}' ({value!r}): {exc}")
+                        continue
                     if _is_path_param(key):
                         value = os.path.abspath(os.path.join(cfg.base_dir, os.path.expanduser(value)))
                 elif isinstance(value, list):
@@ -139,6 +142,9 @@ def run_pipeline(
     """
     Validate then run a pipeline; write ``<output>/run_manifest.json``.
 
+    The manifest is written before the first step and after every step (``status``
+    ``"running"``), so a killed run leaves a trace.
+
     :param config:   Path to a ``.yaml`` / ``.yml`` / ``.json`` pipeline file, a dict with the
         same structure, or a :class:`PipelineConfig`.
     :param base_dir: For dict configs, the folder relative paths resolve against (default: cwd).
@@ -150,7 +156,8 @@ def run_pipeline(
     :returns: The manifest dict (also written to disk).
 
     :raises PipelineConfigError: If the config is invalid (nothing has run).
-    :raises PipelineError:       If a step fails (the manifest records which).
+    :raises PipelineError:       If a step fails, or returns an empty list because every input
+        failed or was skipped (the manifest records which).
 
     Example
     -------
@@ -191,9 +198,12 @@ def run_pipeline(
     }
 
     def write() -> None:
-        with open(manifest_path, "w", encoding="utf-8") as f:
+        tmp = manifest_path + ".tmp"  # replace atomically: a kill mid-write must not leave half a file
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
+        os.replace(tmp, manifest_path)
 
+    write()
     for call in calls:
         entry: dict[str, Any] = {
             "step": call.step,
@@ -204,13 +214,13 @@ def run_pipeline(
         }
         manifest["steps"].append(entry)
         start = time.perf_counter()
+        view = f", view={call.view}" if call.view else ""
         try:
             result = call.func(**call.kwargs)
         except Exception as exc:
             entry.update(status="failed", seconds=round(time.perf_counter() - start, 3), error=repr(exc))
             manifest.update(status="failed", finished=_now())
             write()
-            view = f", view={call.view}" if call.view else ""
             raise PipelineError(f"step '{call.step}' ({call.op}{view}) failed: {exc}") from exc
         out = call.kwargs["output_path"]
         entry.update(
@@ -220,6 +230,12 @@ def run_pipeline(
             output_path=out,
             n_files=_count_files(out),
         )
+        if isinstance(result, list) and not result:
+            entry["status"] = "failed"
+            manifest.update(status="failed", finished=_now())
+            write()
+            raise PipelineError(f"step '{call.step}' ({call.op}{view}) produced no outputs; see warnings above")
+        write()
 
     manifest.update(status="ok", finished=_now())
     write()

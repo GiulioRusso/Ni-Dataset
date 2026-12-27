@@ -13,11 +13,13 @@ Split a NIfTI dataset folder into train, validation, and test subsets with repro
 split_dataset(
     nii_folder: str,
     output_path: str,
-    ratios: Tuple[float, float, float] = (0.7, 0.15, 0.15),
+    ratios: tuple[float, float, float] = (0.7, 0.15, 0.15),
     seed: int = 42,
     copy_files: bool = False,
-    debug: bool = False
-) -> Dict[str, List[str]]
+    debug: bool = False,
+    patient_regex: Optional[str] = None,
+    mask_folder: Optional[str] = None
+) -> dict[str, list[str]]
 ```
 
 ## Overview
@@ -39,6 +41,8 @@ This is useful for:
 | `seed`       | `int`                   | `42`                | Random seed for reproducibility.                                                      |
 | `copy_files` | `bool`                  | `False`             | If `True`, copies files into `train/`, `val/`, `test/` subdirectories.                |
 | `debug`      | `bool`                  | `False`             | If `True`, logs split counts.                                                         |
+| `patient_regex` | `str` | `None` | Regex searched in each filename; the first group is the patient id. A patient stays in one subset and `ratios` apply to patients. |
+| `mask_folder` | `str` | `None` | With `copy_files=True`, copies each scan's mask (same name or `<PREFIX>_mask.nii.gz`) into `<subset>/masks/`. |
 
 ## Returns
 
@@ -76,9 +80,10 @@ output_path/
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 | `ValueError`        | Ratios do not sum to approximately 1.0                 |
 | `ValueError`        | Ratios tuple does not contain exactly 3 values         |
+| `ValueError`        | A filename does not match `patient_regex`              |
 
 ## Usage Notes
 
@@ -103,6 +108,16 @@ print(f"Val:   {len(splits['val'])} files")
 print(f"Test:  {len(splits['test'])} files")
 ```
 
+![Fifteen scans split into train, val and test by patient](../../images/ops/split_dataset.png)
+
+*Each colour is one patient and never appears in two subsets.*
+
+Command line:
+
+```bash
+nii split scans/ splits/ --patient-regex "^(sub-\d+)" --masks masks/ --copy
+```
+
 ### Copy Files into Subdirectories
 Physically organize files by split:
 
@@ -113,6 +128,19 @@ splits = split_dataset(
     ratios=(0.8, 0.1, 0.1),
     copy_files=True,
     seed=123
+)
+```
+
+### Keep Patients Together
+All scans of one patient go to the same subset, masks follow their scans:
+
+```python
+splits = split_dataset(
+    nii_folder="scans/",
+    output_path="splits/",
+    patient_regex=r"^(sub-\d+)",
+    mask_folder="masks/",
+    copy_files=True
 )
 ```
 

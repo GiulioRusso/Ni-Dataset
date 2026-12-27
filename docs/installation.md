@@ -29,7 +29,7 @@ The full dependency list lives in [`pyproject.toml`](https://github.com/GiulioRu
 ## External tools
 
 - **FSL** — only for skull stripping ([`skull_CTA`](functions/preprocessing/skull_CTA.md),
-  pipeline op `skull_strip`). Install it from the
+  `nii skull-strip`, pipeline op `skull_strip`). Install it from the
   [FSL website](https://fsl.fmrib.ox.ac.uk/fsl/docs/#/install/index) and make sure
   `bet` and `fslmaths` are on `PATH`; run from a terminal that sources FSL's profile.
 - **Registration templates** — [`register_CTA`](functions/preprocessing/register_CTA.md)
@@ -41,5 +41,5 @@ The full dependency list lives in [`pyproject.toml`](https://github.com/GiulioRu
 
 Installing the package also installs two commands:
 
-- `nii` — quick edits and pipelines ([docs](nii/cli.md)).
+- `nii` — single operations on files or folders, and pipelines ([docs](nii/cli.md)).
 - `niqc` — quality control ([docs](qc/cli.md)).

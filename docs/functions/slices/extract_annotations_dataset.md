@@ -13,13 +13,14 @@ Batch process annotation volumes to extract bounding box coordinates or centers 
 extract_annotations_dataset(
     nii_folder: str,
     output_path: str,
-    view: str = "axial",
-    saving_mode: str = "case",
-    extraction_mode: str = "slice",
-    data_mode: str = "center",
-    target_size: Optional[Tuple[int, int]] = None,
-    save_stats: bool = False
-) -> None
+    view: str = 'axial',
+    saving_mode: str = 'case',
+    extraction_mode: str = 'slice',
+    data_mode: str = 'center',
+    target_size: Optional[tuple[int, int]] = None,
+    save_stats: bool = False,
+    split_components: bool = True
+) -> int
 ```
 
 ## Overview
@@ -41,11 +42,13 @@ The function provides flexible control over:
 - **Data format**: Bounding boxes, center points, or radius format
 - **Coordinate adjustment**: Optional padding compensation for alignment with extracted images
 
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+
 ## Parameters
 
 | Name              | Type                        | Default    | Description                                                                                          |
 |-------------------|-----------------------------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`      | `str`                       | *required* | Path to the directory containing annotation volumes in `.nii.gz` format.                            |
+| `nii_folder`      | `str`                       | *required* | Path to the directory containing annotation volumes in `.nii.gz` or `.nii` format.                            |
 | `output_path`     | `str`                       | *required* | Root directory where extracted annotations will be saved.                                           |
 | `view`            | `str`                       | `"axial"`  | Anatomical view for extraction: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
 | `saving_mode`     | `str`                       | `"case"`   | Organization mode: `"case"` (folder per file) or `"view"` (shared folder).                         |
@@ -53,10 +56,11 @@ The function provides flexible control over:
 | `data_mode`       | `str`                       | `"center"` | Output format: `"center"` (point coordinates), `"box"` (bounding boxes), or `"radius"` (center + radius). |
 | `target_size`     | `Optional[Tuple[int, int]]` | `None`     | Target dimensions (height, width) for coordinate adjustment to account for padding.                |
 | `save_stats`      | `bool`                      | `False`    | If `True`, saves annotation statistics as `<view>_annotations_stats.csv`.                          |
+| `split_components` | `bool` | `True` | `True`: one annotation per connected component, so separate lesions with the same value stay apart. `False`: one per label value. |
 
 ## Returns
 
-`None` – The function saves CSV files to disk.
+`int` – Total number of annotated slices (`extraction_mode="slice"`) or CSV files written (`"volume"`).
 
 ## Output Organization
 
@@ -117,7 +121,7 @@ CSV contains the center coordinates of each annotation's bounding box.
 **Volume mode columns**:
 - `CENTER_X`: X coordinate of bounding box center
 - `CENTER_Y`: Y coordinate of bounding box center
-- `CENTER_Z`: Z coordinate (slice index)
+- `CENTER_Z`: center along the slicing axis
 
 **Slice mode columns**:
 - `CENTER_X`: X coordinate of bounding box center
@@ -188,12 +192,12 @@ The file is named `<view>_annotations_stats.csv` and saved in `output_path`.
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 | `ValueError`         | Invalid `view`, `saving_mode`, `extraction_mode`, or `data_mode`  |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **Progress Display**: Shows progress bar with tqdm for batch processing
 - **Error Handling**: Files that fail extraction are skipped with error messages
 - **Coordinate System**: Coordinates are in voxel space (0-indexed)
@@ -218,6 +222,16 @@ extract_annotations_dataset(
 )
 # For each file, calls extract_annotations with saving_mode="slice"
 # Creates: extracted/annotations/case_001/axial/case_001_axial_000.csv, ...
+```
+
+![Annotation rows drawn on the slice they come from](../../images/ops/extract_annotations.png)
+
+*The same operation is applied to every file in the folder. X is the column and y is the row of the exported slice.*
+
+Command line:
+
+```bash
+nii annotations boxes/ out/ --view axial --format box
 ```
 
 ### With Statistics Tracking
@@ -283,7 +297,6 @@ extract_slices_dataset(
     view="axial",
     saving_mode="case",
     target_size=(512, 512),
-    normalization="min-max",
     save_stats=True
 )
 

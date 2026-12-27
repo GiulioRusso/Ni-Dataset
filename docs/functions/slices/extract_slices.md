@@ -13,11 +13,11 @@ Extract 2D slices from a 3D NIfTI volume along a specified anatomical plane and 
 extract_slices(
     nii_path: str,
     output_path: str,
-    view: str = "axial",
-    target_size: Optional[Tuple[int, int]] = None,
+    view: str = 'axial',
+    target_size: Optional[tuple[int, int]] = None,
     pad_value: float = 0.0,
     debug: bool = False
-) -> None
+) -> list[str]
 ```
 
 ## Overview
@@ -31,11 +31,13 @@ This function converts a 3D medical imaging volume into a series of 2D slices al
 
 The function supports optional padding to create uniformly sized slices across datasets with varying dimensions.
 
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+
 ## Parameters
 
 | Name          | Type                        | Default    | Description                                                                                          |
 |---------------|-----------------------------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`                       | *required* | Path to the input NIfTI volume in `.nii.gz` format.                                                 |
+| `nii_path`    | `str`                       | *required* | Path to the input NIfTI volume in `.nii.gz` or `.nii` format.                                                 |
 | `output_path` | `str`                       | *required* | Directory where extracted slices will be saved. Created automatically if it doesn't exist.          |
 | `view`        | `str`                       | `"axial"`  | Anatomical view for extraction: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
 | `target_size` | `Optional[Tuple[int, int]]` | `None`     | Target dimensions (height, width) for padding. If `None`, slices saved at original size.           |
@@ -44,7 +46,7 @@ The function supports optional padding to create uniformly sized slices across d
 
 ## Returns
 
-`None` – The function saves TIFF images to disk.
+`list[str]` – Paths of the saved TIFF files.
 
 ## Output Files
 
@@ -99,14 +101,14 @@ Slices are padded symmetrically to match the specified dimensions:
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                     |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | File is not 3D or has zero slices                                 |
 | `ValueError`         | Invalid `view` parameter                                          |
 | `ValueError`         | `target_size` is smaller than slice dimensions                    |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
 - **Output Format**: Slices are saved as TIFF (`.tif`) images
 - **Output Directory**: Automatically created if it doesn't exist
@@ -127,6 +129,16 @@ extract_slices(
     view="axial"
 )
 # Output: slices/patient_001/patient_001_axial_000.tif, ...
+```
+
+![Slices exported along the three views](../../images/ops/extract_slices.png)
+
+*The axial, coronal and sagittal files as an image viewer opens them.*
+
+Command line:
+
+```bash
+nii slices scan.nii.gz out/ --view axial
 ```
 
 ### With Debug Information

@@ -16,7 +16,7 @@ draw_2D_annotations(
     output_path: str,
     radius: int = 5,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
@@ -35,7 +35,7 @@ This is useful for:
 - Creating figures for presentations or papers
 - Debugging annotation extraction pipelines
 
-<br><img src="../images/draw-2D-annotation.png" width="100%"><br>
+<br><img src="../../images/draw-2D-annotation.png" width="100%"><br>
 
 ## Parameters
 
@@ -49,7 +49,7 @@ This is useful for:
 
 ## Returns
 
-`None` – The function saves the annotated image to disk.
+`str` – Path to the saved annotated image.
 
 ## Output File
 
@@ -163,6 +163,10 @@ draw_2D_annotations(
 )
 # Output: annotated/slice_042_annotated.tif
 ```
+
+![Boxes from a CSV drawn on a slice](../../images/ops/draw_2D_annotations.png)
+
+*The yellow boxes are the CSV rows.*
 
 ### Bounding Box Annotations
 Visualize detection boxes:

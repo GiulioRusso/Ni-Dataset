@@ -1,7 +1,7 @@
 ---
 title: flip_volume_dataset
 parent: Quick Operations (nii)
-nav_order: 4
+nav_order: 5
 ---
 
 # `flip_volume_dataset`
@@ -40,7 +40,7 @@ process are skipped with a warning.
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -59,3 +59,6 @@ paths = flip_volume_dataset(
 )
 print(f"Flipped {len(paths)} volumes")
 ```
+
+![Axial slice before and after mirroring along axis 0](../images/ops/flip_volume.png)
+*Every file in the folder is mirrored the same way.*

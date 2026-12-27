@@ -400,6 +400,12 @@ def from_2D_to_3D_coords(df: pd.DataFrame, view: str) -> pd.DataFrame:
         Input dataframe containing either 3 or 6 coordinate columns, depending on
         whether the input represents points or bounding boxes.
 
+    The inputs follow the 2D convention of ``extract_annotations``:
+
+    - ``axial``: 3D ``(X, Y, Z)`` = 2D ``(Y, X, slice)``
+    - ``coronal``: 3D ``(X, Y, Z)`` = 2D ``(Y, slice, X)``
+    - ``sagittal``: 3D ``(X, Y, Z)`` = 2D ``(slice, Y, X)``
+
     :param view:
         Anatomical plane from which the coordinates originate.
         Must be one of:
@@ -452,8 +458,8 @@ def from_2D_to_3D_coords(df: pd.DataFrame, view: str) -> pd.DataFrame:
     if not all(col in df.columns for col in expected_columns):
         raise ValueError(f"Error: The input dataframe must contain columns: {expected_columns}")
 
-    # copy the dataframe for modification
-    result_df = df.copy()
+    # copy the dataframe for modification, in the expected column order (renamed by position below)
+    result_df = df[expected_columns].copy()
 
     # apply coordinate switching based on the anatomical view
     if df.shape[1] == 6:
@@ -461,7 +467,7 @@ def from_2D_to_3D_coords(df: pd.DataFrame, view: str) -> pd.DataFrame:
             result_df[["X_MIN", "Y_MIN", "X_MAX", "Y_MAX"]] = df[["Y_MIN", "X_MIN", "Y_MAX", "X_MAX"]]
         elif view == "coronal":
             result_df[["X_MIN", "Y_MIN", "SLICE_NUMBER_MIN", "X_MAX", "Y_MAX", "SLICE_NUMBER_MAX"]] = df[
-                ["SLICE_NUMBER_MIN", "X_MIN", "Y_MIN", "SLICE_NUMBER_MAX", "X_MAX", "Y_MAX"]
+                ["Y_MIN", "SLICE_NUMBER_MIN", "X_MIN", "Y_MAX", "SLICE_NUMBER_MAX", "X_MAX"]
             ]
         elif view == "sagittal":
             result_df[["X_MIN", "SLICE_NUMBER_MIN", "Y_MIN", "X_MAX", "SLICE_NUMBER_MAX", "Y_MAX"]] = df[
@@ -471,7 +477,7 @@ def from_2D_to_3D_coords(df: pd.DataFrame, view: str) -> pd.DataFrame:
         if view == "axial":
             result_df[["X", "Y"]] = df[["Y", "X"]]
         elif view == "coronal":
-            result_df[["X", "Y", "SLICE_NUMBER"]] = df[["SLICE_NUMBER", "X", "Y"]]
+            result_df[["X", "Y", "SLICE_NUMBER"]] = df[["Y", "SLICE_NUMBER", "X"]]
         elif view == "sagittal":
             result_df[["X", "SLICE_NUMBER", "Y"]] = df[["SLICE_NUMBER", "X", "Y"]]
 

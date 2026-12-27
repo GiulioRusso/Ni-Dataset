@@ -45,6 +45,12 @@ silently shifted relative to its image. `check_pair` catches exactly this.
 `Report` (`kind="pair"`). The `affine_match_mask` result's `value` is
 `{"max_abs_diff": float, "translation_mm": float}` — the misalignment magnitude.
 
+## Unreadable files
+
+A corrupt or truncated file gives a `readable_image` or `readable_mask`
+error in the report, and the coherence checks are skipped. A missing file still raises
+`FileNotFoundError`.
+
 ## Examples
 
 ```python

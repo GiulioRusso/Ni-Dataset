@@ -13,10 +13,10 @@ Generate a binary brain tissue mask from a medical imaging volume using intensit
 generate_brain_mask(
     nii_path: str,
     output_path: str,
-    threshold: tuple = None,
+    threshold: Optional[tuple] = None,
     closing_radius: int = 3,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
@@ -30,14 +30,14 @@ This function creates a binary mask that isolates brain tissue from background a
 
 The result is a clean, connected binary mask suitable for skull stripping, region of interest extraction, or preprocessing pipelines.
 
-<br> <img src="../images/brain-mask-1.png" width="100%"> <br>
-<br> <img src="../images/brain-mask-2.png" width="100%"> <br>
+<br> <img src="../../images/brain-mask-1.png" width="100%"> <br>
+<br> <img src="../../images/brain-mask-2.png" width="100%"> <br>
 
 ## Parameters
 
 | Name             | Type              | Default | Description                                                                                          |
 |------------------|-------------------|---------|------------------------------------------------------------------------------------------------------|
-| `nii_path`       | `str`             | *required* | Path to the input medical volume in `.nii.gz` format.                                             |
+| `nii_path`       | `str`             | *required* | Path to the input medical volume in `.nii.gz` or `.nii` format.                                             |
 | `output_path`    | `str`             | *required* | Directory where the brain mask will be saved. Created automatically if it doesn't exist.          |
 | `threshold`      | `tuple` or `None` | `None`  | Intensity range `(low, high)` for segmentation. If `None`, uses automatic Otsu thresholding.        |
 | `closing_radius` | `int`             | `3`     | Radius in voxels for morphological closing to refine mask boundaries.                                |
@@ -45,7 +45,7 @@ The result is a clean, connected binary mask suitable for skull stripping, regio
 
 ## Returns
 
-`None` – The function saves the binary mask to disk.
+`str` – Path to the saved mask.
 
 ## Output File
 
@@ -68,7 +68,7 @@ where `<PREFIX>` is the original filename without the `.nii.gz` extension.
 
 ### Automatic Thresholding (`threshold=None`)
 Uses Otsu's method with adaptive bounds:
-```python
+```
 otsu_value = threshold_otsu(non_zero_voxels)
 lower_bound = otsu_value × 0.5  # Relaxed to capture soft tissue
 upper_bound = otsu_value × 2.0  # Extended to include bright regions
@@ -139,13 +139,13 @@ This removes disconnected artifacts, noise, and small false positives.
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                     |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | Input is not a 3D volume                                          |
 | `ValueError`         | Threshold tuple does not contain exactly 2 values                 |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
 - **Output Directory**: Automatically created if it doesn't exist
 - **Single Component**: Only the largest connected component is retained
@@ -166,6 +166,16 @@ generate_brain_mask(
     closing_radius=3
 )
 # Output: masks/patient_001_mask.nii.gz
+```
+
+![Threshold, then hole filling, giving a brain mask](../../images/ops/generate_brain_mask.png)
+
+*Ventricles and vessels are filled in the final mask.*
+
+Command line:
+
+```bash
+nii brain-mask scan.nii.gz out/
 ```
 
 ### With Debug Information

@@ -1,7 +1,7 @@
 ---
 title: crop_volume
 parent: Quick Operations (nii)
-nav_order: 5
+nav_order: 6
 ---
 
 # `crop_volume`
@@ -51,6 +51,7 @@ The output is saved as `<PREFIX>_cropped.nii.gz`.
 | `FileNotFoundError` | Input file does not exist                                   |
 | `ValueError`        | Input file is not a valid `.nii.gz` / `.nii`                |
 | `ValueError`        | A bound is out of range (must satisfy `0 <= lo < hi <= size`) |
+| `ValueError`        | The volume is not 3D |
 
 ## Usage Notes
 
@@ -68,6 +69,9 @@ from nidataset.spatial import crop_volume
 crop_volume("scan.nii.gz", "out/", bbox=(10, 100, 10, 100, 5, 60))
 # Output: out/scan_cropped.nii.gz  (shape 90 x 90 x 55)
 ```
+
+![Selected voxel box on the input and the cropped output](../images/ops/crop_volume.png)
+*The orange box is exactly what remains.*
 
 ## Typical Workflow
 

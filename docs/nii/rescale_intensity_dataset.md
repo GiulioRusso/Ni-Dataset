@@ -1,7 +1,7 @@
 ---
 title: rescale_intensity_dataset
 parent: Quick Operations (nii)
-nav_order: 9
+nav_order: 12
 ---
 
 # `rescale_intensity_dataset`
@@ -46,7 +46,7 @@ process are skipped with a warning.
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -70,3 +70,6 @@ paths = rescale_intensity_dataset(
 )
 print(f"Rescaled {len(paths)} volumes")
 ```
+
+![CT slice before and after mapping 0-80 HU to 0-255](../images/ops/rescale_intensity.png)
+*Set `in_min` and `in_max` to treat all files alike.*

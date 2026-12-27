@@ -1,7 +1,7 @@
 ---
 title: nifti_to_dicom
 parent: Quick Operations (nii)
-nav_order: 11
+nav_order: 16
 ---
 
 # `nifti_to_dicom`
@@ -19,10 +19,10 @@ nifti_to_dicom(
 
 ## Overview
 
-Writes a NIfTI volume as a DICOM series. Geometry (spacing, origin, orientation) is
-preserved and float data is cast to `int16` (standard for CT/MR storage). Slices
-share a generated `SeriesInstanceUID` and carry per-slice position and instance
-tags, so viewers load them as one coherent volume.
+Writes a NIfTI volume as a DICOM series. Geometry (spacing, origin, orientation) and
+slice thickness are preserved. Each call creates new, valid `StudyInstanceUID`,
+`SeriesInstanceUID` and `FrameOfReferenceUID` shared by all slices, plus a unique
+`SOPInstanceUID` per slice, so viewers load the files as one volume.
 
 A folder named after the input volume is created under `output_path`, containing
 one `.dcm` per slice (`0000.dcm`, `0001.dcm`, …).
@@ -58,10 +58,11 @@ one `.dcm` per slice (`0000.dcm`, `0001.dcm`, …).
 
 ## Usage Notes
 
-- **Data type**: float volumes are cast to `int16`; already-integer volumes are
-  written as-is.
+- **Data type**: integer-valued data that fits `int16` or `uint16` is stored exactly.
+  Anything else (for example float data) is stored as `int16` with
+  `RescaleSlope` / `RescaleIntercept`, so values come back within one slope step.
 - **Round-trip**: pairing with [`dicom_to_nifti`](dicom_to_nifti.md) recovers the
-  array and geometry (within the `int16` cast).
+  array and geometry.
 
 ## Examples
 
@@ -71,6 +72,9 @@ from nidataset.transforms import nifti_to_dicom
 series_dir = nifti_to_dicom("scan.nii.gz", "out/")
 # Output: out/scan/0000.dcm, out/scan/0001.dcm, ...
 ```
+
+![A volume written as numbered DICOM files](../images/ops/nifti_to_dicom.png)
+*One `.dcm` per slice; viewers use their own display convention.*
 
 ## Typical Workflow
 

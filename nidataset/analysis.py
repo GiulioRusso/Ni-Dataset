@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import random
+import re
 from typing import Optional
 
 import nibabel as nib
@@ -18,11 +19,15 @@ from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
+    find_mask,
     list_nifti_files,
     validate_nifti_path,
+    warn_if_affine_differs,
 )
 
 logger = logging.getLogger("nidataset")
+
+_METRICS = ("correlation", "dice", "hausdorff", "hausdorff_mm", "jaccard", "mae", "mse", "psnr", "volume_diff")
 
 
 # Volume comparison
@@ -45,6 +50,8 @@ def compare_volumes(
         - ``"dice"``      - Dice similarity coefficient (for binary volumes)
         - ``"jaccard"``   - Jaccard index / IoU (for binary volumes)
         - ``"hausdorff"`` - Hausdorff distance in voxels (for binary volumes)
+        - ``"hausdorff_mm"`` - Hausdorff distance in mm, using the voxel spacing
+          of the first volume's header
         - ``"mse"``       - Mean Squared Error
         - ``"mae"``       - Mean Absolute Error
         - ``"psnr"``      - Peak Signal-to-Noise Ratio
@@ -75,7 +82,8 @@ def compare_volumes(
         If any input file does not exist.
 
     :raises ValueError:
-        If volumes have different shapes or unknown metrics are requested.
+        If the volumes or the mask have different shapes, or unknown metrics are
+        requested. Different affines only log a warning.
 
     Example
     -------
@@ -90,29 +98,37 @@ def compare_volumes(
     {'dice': 0.87, 'hausdorff': 4.2}
     """
 
-    all_metrics = {"dice", "jaccard", "hausdorff", "mse", "mae", "psnr", "volume_diff", "correlation"}
-
     if metrics is None:
-        metrics = sorted(all_metrics)
+        metrics = list(_METRICS)
     else:
-        unknown = set(metrics) - all_metrics
+        unknown = set(metrics) - set(_METRICS)
         if unknown:
-            raise ValueError(f"Unknown metrics: {unknown}. Available: {sorted(all_metrics)}")
+            raise ValueError(f"Unknown metrics: {unknown}. Available: {list(_METRICS)}")
 
     validate_nifti_path(nii_path_a)
     validate_nifti_path(nii_path_b)
 
-    data_a = nib.load(nii_path_a).get_fdata()
-    data_b = nib.load(nii_path_b).get_fdata()
+    img_a, img_b = nib.load(nii_path_a), nib.load(nii_path_b)
+    data_a = img_a.get_fdata()
+    data_b = img_b.get_fdata()
 
     if data_a.shape != data_b.shape:
         raise ValueError(
             f"Shape mismatch: '{nii_path_a}' has shape {data_a.shape}, '{nii_path_b}' has shape {data_b.shape}."
         )
 
+    warn_if_affine_differs(img_a.affine, img_b.affine, nii_path_a, nii_path_b)
+    full_a, full_b = data_a > 0, data_b > 0
+
     if mask_path is not None:
         validate_nifti_path(mask_path)
-        mask = nib.load(mask_path).get_fdata() > 0
+        mask_img = nib.load(mask_path)
+        mask = mask_img.get_fdata() > 0
+        if mask.shape != data_a.shape:
+            raise ValueError(
+                f"Shape mismatch: mask '{mask_path}' has shape {mask.shape}, the volumes have shape {data_a.shape}."
+            )
+        warn_if_affine_differs(img_a.affine, mask_img.affine, nii_path_a, mask_path)
         data_a = data_a[mask]
         data_b = data_b[mask]
 
@@ -131,18 +147,18 @@ def compare_volumes(
         union = sum_ab - intersection
         results["jaccard"] = (intersection / union) if union > 0 else 1.0
 
-    if "hausdorff" in metrics:
+    spacings = {"hausdorff": None, "hausdorff_mm": img_a.header.get_zooms()[: full_a.ndim]}
+    for name, spacing in spacings.items():
+        if name not in metrics:
+            continue
         if mask_path is not None:
             logger.warning("Hausdorff distance is computed on the full volume, ignoring mask.")
-        # Reload full volumes for distance computation
-        full_a = nib.load(nii_path_a).get_fdata() > 0
-        full_b = nib.load(nii_path_b).get_fdata() > 0
         if not np.any(full_a) or not np.any(full_b):
-            results["hausdorff"] = float("inf")
+            results[name] = float("inf")
         else:
-            dist_a = distance_transform_edt(~full_a)
-            dist_b = distance_transform_edt(~full_b)
-            results["hausdorff"] = max(np.max(dist_a[full_b]), np.max(dist_b[full_a]))
+            dist_a = distance_transform_edt(~full_a, sampling=spacing)
+            dist_b = distance_transform_edt(~full_b, sampling=spacing)
+            results[name] = float(max(np.max(dist_a[full_b]), np.max(dist_b[full_a])))
 
     # Intensity metrics
     flat_a = data_a.ravel().astype(np.float64)
@@ -212,7 +228,7 @@ def compare_volumes_dataset(
     ensure_dir(output_path)
 
     if metrics is None:
-        metrics = sorted({"dice", "jaccard", "hausdorff", "mse", "mae", "psnr", "volume_diff", "correlation"})
+        metrics = list(_METRICS)
 
     rows = []
     for fname in tqdm(common, desc="Comparing volumes", unit="file"):
@@ -251,6 +267,8 @@ def compute_volume_statistics(nii_path: str, mask_path: Optional[str] = None, de
 
     :returns: Dictionary of statistic names to values.
 
+    :raises ValueError: If the mask is empty or its shape differs from the volume.
+
     Example
     -------
     >>> stats = compute_volume_statistics("scan.nii.gz")
@@ -263,6 +281,10 @@ def compute_volume_statistics(nii_path: str, mask_path: Optional[str] = None, de
     if mask_path is not None:
         validate_nifti_path(mask_path)
         mask = nib.load(mask_path).get_fdata() > 0
+        if mask.shape != data.shape:
+            raise ValueError(f"Error: mask '{mask_path}' has shape {mask.shape}, the volume has shape {data.shape}.")
+        if not mask.any():
+            raise ValueError(f"Error: mask '{mask_path}' is empty.")
         values = data[mask].astype(np.float64)
     else:
         values = data.ravel().astype(np.float64)
@@ -315,7 +337,10 @@ def compute_volume_statistics_dataset(
 
     :param nii_folder:  Folder containing NIfTI files.
     :param output_path: Directory for the output CSV.
-    :param mask_folder: Optional folder with matching mask files.
+    :param mask_folder: Optional folder with matching mask files, named like the
+                        scan or ``<PREFIX>_mask.nii.gz``. Scans without a mask,
+                        or with an empty or wrong-shaped one, are skipped with
+                        a warning.
     :param debug:       If ``True``, logs details.
 
     :returns: Path to the saved CSV file.
@@ -335,9 +360,10 @@ def compute_volume_statistics_dataset(
         nii_path = os.path.join(nii_folder, nii_file)
         mask_path = None
         if mask_folder is not None:
-            candidate = os.path.join(mask_folder, nii_file)
-            if os.path.isfile(candidate):
-                mask_path = candidate
+            mask_path = find_mask(mask_folder, nii_file)
+            if mask_path is None:
+                logger.warning("No mask found for %s in '%s', skipping.", nii_file, mask_folder)
+                continue
 
         try:
             stats = compute_volume_statistics(nii_path, mask_path=mask_path, debug=debug)
@@ -367,6 +393,8 @@ def split_dataset(
     seed: int = 42,
     copy_files: bool = False,
     debug: bool = False,
+    patient_regex: Optional[str] = None,
+    mask_folder: Optional[str] = None,
 ) -> dict[str, list[str]]:
     """
     Split a NIfTI dataset folder into train / val / test subsets.
@@ -382,12 +410,21 @@ def split_dataset(
     :param copy_files:  If ``True``, copies files into subset folders.
                         If ``False`` (default), only writes the manifest.
     :param debug:       If ``True``, logs split counts.
+    :param patient_regex:
+        Regular expression searched in each filename; its first capture group (or
+        the whole match) is the patient id. All scans of a patient go to the same
+        subset and ``ratios`` apply to patients.
+    :param mask_folder:
+        Used with ``copy_files=True``: the matching mask (same filename or
+        ``<PREFIX>_mask.nii.gz``) is copied into ``<subset>/masks/``. A missing
+        mask logs a warning.
 
     :returns:
         Dictionary with keys ``"train"``, ``"val"``, ``"test"`` mapping to
         lists of filenames.
 
-    :raises ValueError: If ratios do not sum to approximately 1.0.
+    :raises ValueError: If there are not three ratios summing to approximately 1.0,
+        or a filename does not match ``patient_regex``.
 
     Example
     -------
@@ -395,27 +432,48 @@ def split_dataset(
     >>> print(len(splits["train"]), len(splits["val"]), len(splits["test"]))
     """
 
-    if abs(sum(ratios) - 1.0) > 1e-6:
-        raise ValueError(f"Ratios must sum to 1.0. Got {sum(ratios):.6f}.")
     if len(ratios) != 3:
         raise ValueError("Ratios must be a tuple of 3 values (train, val, test).")
+    if abs(sum(ratios) - 1.0) > 1e-6:
+        raise ValueError(f"Ratios must sum to 1.0. Got {sum(ratios):.6f}.")
 
     nii_files = list_nifti_files(nii_folder)
+
+    # patient id -> files; without a regex every file is its own patient
+    groups: dict[str, list[str]] = {}
+    unmatched = []
+    for fname in nii_files:
+        key = fname
+        if patient_regex is not None:
+            match = re.search(patient_regex, fname)
+            key = match and match.group(1 if match.re.groups else 0)
+        if key:
+            groups.setdefault(key, []).append(fname)
+        else:
+            unmatched.append(fname)
+    if unmatched:
+        raise ValueError(f"Error: patient_regex '{patient_regex}' does not match: {', '.join(unmatched)}")
+
     ensure_dir(output_path)
 
     rng = random.Random(seed)
-    shuffled = list(nii_files)
+    shuffled = list(groups)
     rng.shuffle(shuffled)
 
     n = len(shuffled)
     n_train = int(n * ratios[0])
     n_val = int(n * ratios[1])
 
-    splits: dict[str, list[str]] = {
+    keys = {
         "train": shuffled[:n_train],
         "val": shuffled[n_train : n_train + n_val],
         "test": shuffled[n_train + n_val :],
     }
+    splits: dict[str, list[str]] = {subset: [f for k in ids for f in groups[k]] for subset, ids in keys.items()}
+
+    for subset, ratio in zip(splits, ratios):
+        if ratio > 0 and not splits[subset]:
+            logger.warning("Subset '%s' is empty despite ratio %s: the dataset is too small.", subset, ratio)
 
     # Save manifest
     manifest_path = os.path.join(output_path, "split.json")
@@ -434,6 +492,14 @@ def split_dataset(
                 src = os.path.join(nii_folder, fname)
                 dst = os.path.join(subset_dir, fname)
                 shutil.copy2(src, dst)
+                if mask_folder is None:
+                    continue
+                mask = find_mask(mask_folder, fname)
+                if mask is None:
+                    logger.warning("No mask found for %s in '%s'.", fname, mask_folder)
+                    continue
+                ensure_dir(os.path.join(subset_dir, "masks"))
+                shutil.copy2(mask, os.path.join(subset_dir, "masks", os.path.basename(mask)))
         logger.info("Files copied into train/val/test subdirectories.")
 
     if debug:

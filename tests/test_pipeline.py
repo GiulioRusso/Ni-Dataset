@@ -160,6 +160,44 @@ def test_config_hash_is_stable_and_content_sensitive(tmp_path, monkeypatch):
     assert h1 == h2 != h3
 
 
+def test_step_with_no_outputs_fails(tmp_path, monkeypatch):
+    monkeypatch.setitem(OPS, "zero", lambda output_path: 0)
+    monkeypatch.setitem(OPS, "empty", lambda output_path: [])
+    with pytest.raises(PipelineError, match=r"step 'empty' \(empty\) produced no outputs"):
+        run_pipeline({"output": "out", "steps": [{"op": "zero"}, {"op": "empty"}]}, base_dir=str(tmp_path))
+    manifest = json.loads((tmp_path / "out" / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert [s["status"] for s in manifest["steps"]] == ["ok", "failed"]
+
+
+def test_manifest_written_while_running(tmp_path, monkeypatch):
+    seen = []
+
+    def peek(output_path):
+        seen.append(json.loads((tmp_path / "out" / "run_manifest.json").read_text()))
+
+    monkeypatch.setitem(OPS, "a", peek)
+    monkeypatch.setitem(OPS, "b", peek)
+    run_pipeline({"output": "out", "steps": [{"op": "a"}, {"op": "b"}]}, base_dir=str(tmp_path))
+    assert [m["status"] for m in seen] == ["running", "running"]
+    assert seen[1]["steps"][0]["status"] == "ok"
+
+
+@pytest.mark.parametrize("bad", ["{", "a}b", "{}", "{images.nope}", "{images[x]}"])
+def test_malformed_braces_are_config_problems(tmp_path, monkeypatch, bad):
+    monkeypatch.setitem(OPS, "op", lambda output_path, label: None)
+    with pytest.raises(PipelineConfigError, match="'label'"):
+        plan(_cfg(tmp_path, [{"op": "op", "label": bad}]))
+
+
+def test_dicts_and_nested_strings_pass_through(tmp_path, monkeypatch):
+    monkeypatch.setitem(OPS, "op", lambda output_path, mapping, items: None)
+    mapping, items = {"k": "{nope}"}, ["{", ["{x}"]]
+    (call,) = plan(_cfg(tmp_path, [{"op": "op", "mapping": mapping, "items": items}]))
+    assert call.kwargs["mapping"] == mapping
+    assert call.kwargs["items"] == ("{", ["{x}"])
+
+
 # End to end on synthetic data
 
 

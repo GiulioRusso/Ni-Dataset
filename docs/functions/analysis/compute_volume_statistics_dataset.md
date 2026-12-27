@@ -28,6 +28,8 @@ This is useful for:
 - Planning normalization strategies across a dataset
 - Documenting dataset properties for publications
 
+Masks in `mask_folder` are named like the scan or `<PREFIX>_mask.nii.gz`. Scans without a mask, or with an empty or wrong-shaped one, are skipped with a warning.
+
 ## Parameters
 
 | Name          | Type   | Default    | Description                                                                                  |
@@ -65,7 +67,7 @@ The function creates `volume_statistics.csv` with columns:
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -86,6 +88,16 @@ csv_path = compute_volume_statistics_dataset(
     output_path="dataset/stats/"
 )
 print(f"Statistics saved to: {csv_path}")
+```
+
+![Intensity statistics inside a brain mask](../../images/ops/compute_volume_statistics.png)
+
+*The same operation is applied to every file in the folder. Only voxels inside the mask enter the histogram and the numbers.*
+
+Command line:
+
+```bash
+nii stats scans/ report/ --mask masks/
 ```
 
 ### With Masks

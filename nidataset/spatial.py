@@ -1,8 +1,8 @@
 """
 Fast, lossless geometric operations on NIfTI volumes.
 
-Rotate (90-degree multiples), flip, crop to an explicit box, and crop to the
-minimal box enclosing the foreground. Every operation updates the affine so the
+Rotate (90-degree multiples), flip, crop to an explicit box, crop to the
+minimal box enclosing the foreground, and reorient to a given axis order. Every operation updates the affine so the
 output stays in the correct world space — a flip or rotation that leaves the
 affine untouched silently corrupts left/right and orientation metadata.
 
@@ -18,7 +18,9 @@ import numpy as np
 
 from ._helpers import (
     ensure_dir,
+    load_volume,
     run_nifti_dataset,
+    save_volume,
     strip_nifti_ext,
     validate_nifti_path,
 )
@@ -57,8 +59,11 @@ def _relabel_affine(affine: np.ndarray, old_shape: tuple[int, ...], op) -> np.nd
     return affine @ M
 
 
-def _save_like(data: np.ndarray, affine: np.ndarray, header, out_file: str) -> None:
-    nib.save(nib.Nifti1Image(data, affine, header=header), out_file)
+def _load_3d(nii_path: str) -> tuple[nib.Nifti1Image, np.ndarray]:
+    img, data = load_volume(nii_path)
+    if data.ndim != 3:
+        raise ValueError(f"Error: expected a 3D NIfTI file. Got shape '{data.shape}' instead.")
+    return img, data
 
 
 # Rotation (90-degree multiples)
@@ -93,15 +98,14 @@ def rotate_volume(
     if len(axes) != 2 or axes[0] == axes[1] or any(a not in (0, 1, 2) for a in axes):
         raise ValueError(f"axes must be two distinct values from (0, 1, 2). Got {axes}.")
 
-    img = nib.load(nii_path)
-    data = np.asarray(img.dataobj)
+    img, data = _load_3d(nii_path)
     op = lambda a: np.rot90(a, k=k, axes=axes)  # noqa: E731
     new_data = op(data)
     new_affine = _relabel_affine(img.affine, data.shape, op)
 
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     out_file = os.path.join(output_path, f"{prefix}_rot{k}.nii.gz")
-    _save_like(new_data, new_affine, img.header, out_file)
+    save_volume(new_data, new_affine, img.header, out_file)
     if debug:
         logger.info("Rotated volume saved at: '%s' (k=%d, axes=%s)", out_file, k, axes)
     return out_file
@@ -142,15 +146,14 @@ def flip_volume(nii_path: str, output_path: str, axis: int = 0, debug: bool = Fa
     if axis not in (0, 1, 2):
         raise ValueError(f"axis must be 0, 1, or 2. Got {axis}.")
 
-    img = nib.load(nii_path)
-    data = np.asarray(img.dataobj)
+    img, data = _load_3d(nii_path)
     op = lambda a: np.flip(a, axis=axis)  # noqa: E731
     new_data = op(data)
     new_affine = _relabel_affine(img.affine, data.shape, op)
 
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     out_file = os.path.join(output_path, f"{prefix}_flip{axis}.nii.gz")
-    _save_like(new_data, new_affine, img.header, out_file)
+    save_volume(new_data, new_affine, img.header, out_file)
     if debug:
         logger.info("Flipped volume saved at: '%s' (axis=%d)", out_file, axis)
     return out_file
@@ -186,8 +189,7 @@ def crop_volume(nii_path: str, output_path: str, bbox: tuple[int, int, int, int,
     validate_nifti_path(nii_path)
     ensure_dir(output_path)
 
-    img = nib.load(nii_path)
-    data = np.asarray(img.dataobj)
+    img, data = _load_3d(nii_path)
     x0, x1, y0, y1, z0, z1 = bbox
     bounds = [(x0, x1), (y0, y1), (z0, z1)]
     for ax, (lo, hi) in enumerate(bounds):
@@ -200,7 +202,7 @@ def crop_volume(nii_path: str, output_path: str, bbox: tuple[int, int, int, int,
 
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     out_file = os.path.join(output_path, f"{prefix}_cropped.nii.gz")
-    _save_like(cropped, new_affine, img.header, out_file)
+    save_volume(cropped, new_affine, img.header, out_file)
     if debug:
         logger.info("Cropped volume saved at: '%s' (bbox=%s)", out_file, bbox)
     return out_file
@@ -238,8 +240,7 @@ def crop_to_content(
     validate_nifti_path(nii_path)
     ensure_dir(output_path)
 
-    img = nib.load(nii_path)
-    data = np.asarray(img.dataobj)
+    img, data = _load_3d(nii_path)
     fg = data != 0 if threshold is None else data > threshold
     if not fg.any():
         raise ValueError("No foreground voxels found; cannot crop to content.")
@@ -260,7 +261,7 @@ def crop_to_content(
 
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     out_file = os.path.join(output_path, f"{prefix}_content.nii.gz")
-    _save_like(cropped, new_affine, img.header, out_file)
+    save_volume(cropped, new_affine, img.header, out_file)
     if debug:
         logger.info("Content-cropped volume saved at: '%s' (bbox=%s)", out_file, bbox)
     return out_file
@@ -278,4 +279,66 @@ def crop_to_content_dataset(
         debug=debug,
         threshold=threshold,
         margin=margin,
+    )
+
+
+# Reorient to a given axis order
+
+
+def reorient(nii_path: str, output_path: str, orientation: str = "RAS", debug: bool = False) -> str:
+    """
+    Reorder and flip the voxel axes of a NIfTI volume so they follow ``orientation``.
+
+    Lossless: values and dtype are unchanged, and the affine is updated so every voxel
+    keeps its world position. With ``"RAS"`` the array axes are left-right,
+    back-front, down-up, which is what the view names (axial, coronal, sagittal) assume.
+
+    Saves ``<PREFIX>_<ORIENTATION>.nii.gz``.
+
+    :param nii_path:    Path to the input NIfTI file.
+    :param output_path: Directory for the output.
+    :param orientation: Three letters giving the direction each axis points to: one of
+                        ``L``/``R``, one of ``P``/``A`` and one of ``I``/``S``, in any order.
+    :param debug:       If ``True``, logs the output path.
+    :returns: Path to the saved file.
+
+    :raises ValueError: If ``orientation`` is invalid or the volume is not 3D.
+
+    Example
+    -------
+    >>> from nidataset.spatial import reorient
+    >>> reorient("scan.nii.gz", "out/", orientation="RAS")
+    """
+    code = orientation.upper()
+    if len(code) != 3 or not all(len(set(code) & set(pair)) == 1 for pair in ("LR", "PA", "IS")):
+        raise ValueError(
+            f"Error: orientation must have one letter each from L/R, P/A and I/S. Got '{orientation}' instead."
+        )
+    img, data = _load_3d(nii_path)
+    ensure_dir(output_path)
+
+    transform = nib.orientations.ornt_transform(
+        nib.orientations.io_orientation(img.affine), nib.orientations.axcodes2ornt(tuple(code))
+    )
+    new_data = nib.orientations.apply_orientation(data, transform)
+    new_affine = img.affine @ nib.orientations.inv_ornt_aff(transform, data.shape)
+
+    out_file = os.path.join(output_path, f"{strip_nifti_ext(os.path.basename(nii_path))}_{code}.nii.gz")
+    save_volume(new_data, new_affine, img.header, out_file)
+    if debug:
+        logger.info("Reoriented volume saved at: '%s' (%s)", out_file, code)
+    return out_file
+
+
+def reorient_dataset(nii_folder: str, output_path: str, orientation: str = "RAS", debug: bool = False) -> list[str]:
+    """
+    Reorient every NIfTI in ``nii_folder``. See :func:`reorient`.
+
+    Example
+    -------
+    >>> from nidataset.spatial import reorient_dataset
+    >>> reorient_dataset("scans/", "out/", orientation="RAS")
+    """
+    return run_nifti_dataset(
+        reorient, nii_folder, output_path, desc="Reorienting volumes", debug=debug, orientation=orientation
     )

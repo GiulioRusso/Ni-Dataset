@@ -28,6 +28,8 @@ This is useful for:
 - Converting processed NumPy arrays to medical imaging format
 - Restoring spatial metadata from original files
 
+Dots inside file names are kept (`sub.01.npz` gives `sub.01.nii.gz`).
+
 ## Parameters
 
 | Name              | Type          | Default    | Description                                                                           |
@@ -77,6 +79,16 @@ numpy_to_nifti(
     reference_nifti="original/case001.nii.gz"
 )
 # Output: results/case001.nii.gz (with correct spatial metadata)
+```
+
+![NumPy array saved back as NIfTI](../../images/ops/nifti_to_numpy.png)
+
+*The right panel is the rebuilt file, with geometry taken from the reference.*
+
+Command line:
+
+```bash
+nii from-numpy scan.npz out/ --reference scan.nii.gz
 ```
 
 ### With Custom Affine

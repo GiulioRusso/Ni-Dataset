@@ -43,11 +43,50 @@ nii run pipeline.yaml            # QC -> slices -> registration -> ... + run_man
 
 - **Slices for ML**: extract 2D slices and matching annotations (center / box / radius) from 3D volumes, in any view, with optional padding.
 - **Preprocessing**: skull stripping (FSL), registration to a template and propagation of the transform to masks and annotations, resampling, MIP.
-- **Transforms**: intensity normalization, CT windowing presets, rescaling, resample-to-reference, DICOM ↔ NIfTI.
-- **Geometry**: rotate, flip, crop, crop-to-content, crop-and-pad — all keep the affine in step with the data (tested on world coordinates).
+- **Transforms**: intensity normalization, CT windowing presets, rescaling, resampling to a spacing or a reference, DICOM ↔ NIfTI (with series selection).
+- **Masks and labels**: brain mask, apply mask, remap labels, lesion bounding boxes.
+- **Geometry**: reorient, rotate, flip, crop, crop-to-content, crop-and-pad — all keep the affine in step with the data (tested on world coordinates).
 - **QC**: geometry, orientations, NaN/Inf, empty slices, image ↔ mask ↔ annotation coherence, via Python or `niqc`.
 - **Analysis and visualization**: volume comparison (Dice, Hausdorff, …), statistics, dataset splits, overlays, montages.
-- **CLIs**: `nii` for quick edits (`nii flip scans/ out/ --axis 0`) and config-driven pipelines (`nii run`), `niqc` for QC.
+- **CLIs**: `nii` for single operations on a file or folder (`nii flip scans/ out/ --axis 0`) and config-driven pipelines (`nii run`), `niqc` for QC.
+
+## 🆕 One command per task
+
+| Task | Commands |
+|------|----------|
+| Inspect and analyse | `nii info`, `nii stats`, `nii compare`, `nii split` |
+| Geometry | `nii reorient`, `rotate`, `flip`, `crop`, `crop-content`, `crop-pad`, `resample`, `resample-to`, `apply-transform` |
+| Intensities and masks | `nii window`, `normalize`, `rescale`, `brain-mask`, `apply-mask`, `remap-labels`, `bbox` |
+| 2D exports | `nii slices`, `annotations`, `mip`, `overlay`, `preview` |
+| Brain CTA | `nii skull-strip`, `register`, `register-mask`, `register-annotation` |
+| Conversion | `nii from-dicom`, `to-dicom`, `to-numpy`, `from-numpy` |
+| Pipelines and QC | `nii run`, `niqc` |
+
+```bash
+nii reorient scans/ out/ --orientation RAS
+```
+
+![reorient a volume to RAS](https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/ops/reorient.png)
+
+```bash
+nii window scans/ out/ --preset brain
+```
+
+![CT brain window](https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/ops/windowing.png)
+
+```bash
+nii brain-mask scans/ masks/
+```
+
+![threshold-based brain mask](https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/ops/generate_brain_mask.png)
+
+```bash
+nii bbox seg.nii.gz out/ --label 1
+```
+
+![bounding boxes around lesions](https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/ops/extract_bounding_boxes.png)
+
+Every command, with its figure, is in the [`nii` CLI reference](https://giuliorusso.github.io/Ni-Dataset/nii/cli.html).
 
 ## 📖 Documentation and examples
 

@@ -21,24 +21,25 @@ register_CTA(
     number_histogram_bins: int = 128,
     learning_rate: Optional[float] = None,
     number_iterations: int = 2000,
-    initialization_strategy: int = sitk.CenteredTransformInitializerFilter.MOMENTS,
+    initialization_strategy: int = 1,
     sigma_first: float = 2.0,
     sigma_second: float = 3.0,
     metric_sampling_percentage: float = 0.5,
     initial_transform = None,
-    random_seed: Optional[int] = 42
-) -> None
+    random_seed: Optional[int] = 42,
+    fill_value: Optional[float] = None
+) -> str
 ```
 
 ## Overview
 
 This function aligns a medical imaging volume to a reference template through an optimized registration pipeline that combines preprocessing, masking, and mutual information-based optimization. The process ensures robust alignment even with intensity variations and noise.
 
-<br><img src="../images/register-CTA-1.png" width="100%"><br>
-<br><img src="../images/register-CTA-2.png" width="100%"><br>
-<br><img src="../images/register-CTA-3.png" width="100%"><br>
+<br><img src="../../images/register-CTA-1.png" width="100%"><br>
+<br><img src="../../images/register-CTA-2.png" width="100%"><br>
+<br><img src="../../images/register-CTA-3.png" width="100%"><br>
 
-<img src="../images/MNI-space.jpeg" alt="https://dartbrains.org/content/Preprocessing.html" width=500px>
+<img src="../../images/MNI-space.jpeg" alt="https://dartbrains.org/content/Preprocessing.html" width=500px>
 
 
 
@@ -59,7 +60,7 @@ This is essential for:
 
 | Name                         | Type   | Default    | Description                                                                                          |
 |------------------------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`                   | `str`  | *required* | Path to the input volume in `.nii.gz` format.                                                       |
+| `nii_path`                   | `str`  | *required* | Path to the input volume in `.nii.gz` or `.nii` format.                                                       |
 | `mask_path`                  | `str`  | *required* | Path to the brain mask for the input volume.                                                        |
 | `template_path`              | `str`  | *required* | Path to the reference template volume.                                                              |
 | `template_mask_path`         | `str`  | *required* | Path to the template's brain mask.                                                                  |
@@ -69,16 +70,17 @@ This is essential for:
 | `number_histogram_bins`      | `int`  | `128`      | Number of histogram bins for Mattes Mutual Information metric. Common values: 10, 50, 64, 128.     |
 | `learning_rate`              | `float` or `None`| `None` | Gradient Descent learning rate. `None` estimates it once from physical-shift scales (recommended). A number is used as given. Before 0.9.0 this value was silently ignored. |
 | `number_iterations`          | `int`  | `2000`     | Maximum number of optimization iterations. Common values: 500-5000.                                 |
-| `initialization_strategy`    | `int`  | `MOMENTS`  | Strategy for initializing transformation: `MOMENTS` (center of mass) or `GEOMETRY` (center/orientation). |
+| `initialization_strategy`    | `int`  | `1` (MOMENTS) | Strategy for initializing transformation: `MOMENTS` (center of mass) or `GEOMETRY` (center/orientation). |
 | `sigma_first`                | `float`| `2.0`      | Standard deviation for the first Gaussian smoothing filter.                                         |
 | `sigma_second`               | `float`| `3.0`      | Standard deviation for the second Gaussian smoothing filter.                                        |
 | `metric_sampling_percentage` | `float`| `0.5`      | Percentage of voxels to sample for metric evaluation (0.0-1.0). Default: 0.5 (50%).               |
 | `initial_transform`          | `None` | `None`     | Initial transformation object. If `None`, defaults to `sitk.Euler3DTransform()`.                   |
 | `random_seed`                | `int` or `None` | `42` | Positive seed for the random metric sampling: same inputs, same transform. `None` seeds from the wall clock (pre-0.9.0 behaviour). `0` is rejected (SimpleITK reads it as wall clock). |
+| `fill_value` | `float` | `None` | Value for voxels outside the input image. `None` uses the input minimum (air stays air on CT). |
 
 ## Returns
 
-`None` — The function saves registered volume and transformation to disk.
+`str` – Path to the registered image. The transform is saved next to it.
 
 ## Output Files
 
@@ -169,11 +171,11 @@ Normalizes intensity range to [0, 100] for consistent metric calculation.
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | Any required input file does not exist                            |
-| `ValueError`         | Input file is not in `.nii.gz` format                             |
+| `ValueError`         | Input file is not in `.nii.gz` or `.nii` format                             |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: All inputs must be 3D NIfTI images
 - **Mask Requirement**: Both volume and template need corresponding masks
 - **Output Directories**: Automatically created if they don't exist
@@ -201,6 +203,16 @@ register_CTA(
 # Prints:
 # Registered image saved at: 'registered/patient_001_registered.nii.gz'
 # Transformation file saved at: 'registered/patient_001_transformation.tfm'
+```
+
+![A rotated head registered to a template](../../images/ops/register_CTA.png)
+
+*In the checkerboard the edges of template and result line up.*
+
+Command line:
+
+```bash
+nii register scan.nii.gz out/ --mask scan_mask.nii.gz --template template.nii.gz --template-mask template_mask.nii.gz
 ```
 
 ### Custom Registration Parameters

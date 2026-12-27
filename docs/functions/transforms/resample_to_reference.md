@@ -14,8 +14,9 @@ resample_to_reference(
     nii_path: str,
     reference_path: str,
     output_path: str,
-    interpolation: str = "linear",
-    debug: bool = False
+    interpolation: str = 'linear',
+    debug: bool = False,
+    fill_value: Optional[float] = None
 ) -> str
 ```
 
@@ -40,6 +41,7 @@ The output is saved as `<PREFIX>_resampled_to_ref.nii.gz`.
 | `output_path`    | `str`  | *required*   | Directory where the resampled volume will be saved.                                 |
 | `interpolation`  | `str`  | `"linear"`   | Interpolation method: `"linear"`, `"nearest"`, or `"bspline"`.                      |
 | `debug`          | `bool` | `False`      | If `True`, logs the output path.                                                    |
+| `fill_value` | `float` | `None` | Value for voxels outside the input image. `None` uses the input minimum (air stays air on CT). |
 
 ## Returns
 
@@ -89,6 +91,16 @@ resample_to_reference(
 # Output: resampled/patient_scan_resampled_to_ref.nii.gz
 ```
 
+![A scan resampled onto a reference grid](../../images/ops/resample_to_reference.png)
+
+*The output has the shape and position of the reference.*
+
+Command line:
+
+```bash
+nii resample-to scan.nii.gz out/ --reference reference.nii.gz
+```
+
 ### Resample a Mask
 Use nearest-neighbor interpolation for a binary mask:
 
@@ -110,6 +122,25 @@ reference = "ct_scan.nii.gz"
 resample_to_reference("mri_t1.nii.gz", reference, "aligned/", interpolation="bspline")
 resample_to_reference("pet_scan.nii.gz", reference, "aligned/", interpolation="linear")
 resample_to_reference("seg_mask.nii.gz", reference, "aligned/", interpolation="nearest")
+```
+
+## Undo a crop or pad
+
+A prediction made on a cropped or padded scan goes back to the original grid by resampling it onto the original scan. Crops and pads only shift whole voxels, so `interpolation="nearest"` restores the grid exactly.
+
+```python
+from nidataset.transforms import resample_to_reference
+from nidataset.volume import crop_and_pad
+
+cropped = crop_and_pad("scan.nii.gz", "cropped/", target_shape=(128, 128, 64))
+# ... run the model on `cropped` and save its mask as prediction.nii.gz
+resample_to_reference(
+    nii_path="prediction.nii.gz",
+    reference_path="scan.nii.gz",
+    output_path="restored/",
+    interpolation="nearest",
+    fill_value=0
+)
 ```
 
 ## Typical Workflow

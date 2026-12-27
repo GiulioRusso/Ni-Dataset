@@ -1,7 +1,7 @@
 ---
 title: rescale_intensity
 parent: Quick Operations (nii)
-nav_order: 8
+nav_order: 11
 ---
 
 # `rescale_intensity`
@@ -78,6 +78,9 @@ from nidataset.transforms import rescale_intensity
 rescale_intensity("scan.nii.gz", "out/", out_min=0, out_max=255)
 # Output: out/scan_rescaled.nii.gz
 ```
+
+![CT slice before and after mapping 0-80 HU to 0-255](../images/ops/rescale_intensity.png)
+*Same grey scale in both panels: the output has more contrast.*
 
 ### Rescale a fixed input window to [0, 1]
 

@@ -14,9 +14,10 @@ resample_to_reference_dataset(
     nii_folder: str,
     reference_path: str,
     output_path: str,
-    interpolation: str = "linear",
-    debug: bool = False
-) -> List[str]
+    interpolation: str = 'linear',
+    debug: bool = False,
+    fill_value: Optional[float] = None
+) -> list[str]
 ```
 
 ## Overview
@@ -32,6 +33,7 @@ This function batch-processes all NIfTI files in a directory by resampling each 
 | `output_path`    | `str`  | *required* | Output directory for resampled files.                                               |
 | `interpolation`  | `str`  | `"linear"` | Interpolation method: `"linear"`, `"nearest"`, or `"bspline"`.                      |
 | `debug`          | `bool` | `False`    | If `True`, logs details for each file.                                              |
+| `fill_value` | `float` | `None` | Value for voxels outside the input image. `None` uses the input minimum (air stays air on CT). |
 
 ## Returns
 
@@ -41,7 +43,7 @@ This function batch-processes all NIfTI files in a directory by resampling each 
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -63,6 +65,16 @@ paths = resample_to_reference_dataset(
     output_path="dataset/template_space/"
 )
 print(f"Resampled {len(paths)} files")
+```
+
+![A scan resampled onto a reference grid](../../images/ops/resample_to_reference.png)
+
+*The same operation is applied to every file in the folder. The output has the shape and position of the reference.*
+
+Command line:
+
+```bash
+nii resample-to scans/ out/ --reference reference.nii.gz
 ```
 
 ### Resample Masks with Nearest Neighbor

@@ -53,7 +53,7 @@ This function extracts the voxel data from a NIfTI file and saves it as a NumPy 
 | Exception           | Condition                              |
 |---------------------|----------------------------------------|
 | `FileNotFoundError` | Input file does not exist              |
-| `ValueError`        | File is not a valid `.nii.gz` format   |
+| `ValueError`        | File is not a valid `.nii.gz` or `.nii` format   |
 
 ## Usage Notes
 
@@ -72,6 +72,16 @@ from nidataset.transforms import nifti_to_numpy
 
 nifti_to_numpy("scan.nii.gz", "numpy_data/")
 # Output: numpy_data/scan.npz
+```
+
+![NIfTI to NumPy and back](../../images/ops/nifti_to_numpy.png)
+
+*The array holds the values only; the geometry comes from the reference file.*
+
+Command line:
+
+```bash
+nii to-numpy scan.nii.gz out/
 ```
 
 ### Uncompressed Format

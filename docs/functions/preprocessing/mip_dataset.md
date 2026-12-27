@@ -14,10 +14,10 @@ mip_dataset(
     nii_folder: str,
     output_path: str,
     window_size: int = 10,
-    view: str = "axial",
-    saving_mode: str = "case",
+    view: str = 'axial',
+    saving_mode: str = 'case',
     debug: bool = False
-) -> None
+) -> list
 ```
 
 ## Overview
@@ -32,11 +32,13 @@ The MIP operation is useful for:
 
 Each output volume maintains the same dimensions and spatial metadata as its input, with filenames following the pattern `<PREFIX>_mip_<VIEW>.nii.gz`.
 
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+
 ## Parameters
 
 | Name          | Type   | Default    | Description                                                                                          |
 |---------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`  | `str`  | *required* | Path to the directory containing NIfTI volumes in `.nii.gz` format.                                 |
+| `nii_folder`  | `str`  | *required* | Path to the directory containing NIfTI volumes in `.nii.gz` or `.nii` format.                                 |
 | `output_path` | `str`  | *required* | Root directory where MIP volumes will be saved.                                                     |
 | `window_size` | `int`  | `10`       | Number of slices on each side of the current position for projection. Effective window: `2×size+1`. |
 | `view`        | `str`  | `"axial"`  | Anatomical plane for projection: `"axial"`, `"coronal"`, or `"sagittal"`.                          |
@@ -45,7 +47,7 @@ Each output volume maintains the same dimensions and spatial metadata as its inp
 
 ## Returns
 
-`None` – The function saves MIP volumes to disk.
+`list` – Paths of the saved MIP files.
 
 ## Output Organization
 
@@ -110,12 +112,12 @@ The `view` parameter determines the projection axis:
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 | `ValueError`         | Invalid `view` or `saving_mode` parameter                          |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **3D Volumes Required**: Input must be 3D NIfTI images
 - **Sequential Processing**: Files are processed one at a time (no parallelization)
 - **Progress Display**: Shows progress bar with current file being processed
@@ -138,6 +140,16 @@ mip_dataset(
     saving_mode="case"
 )
 # Creates: dataset/mip_enhanced/case_001/axial/case_001_mip_axial.nii.gz, ...
+```
+
+![A single slice compared with maximum intensity projections](../../images/ops/mip.png)
+
+*The same operation is applied to every file in the folder. Vessels seen as dots in one slice become a connected tree.*
+
+Command line:
+
+```bash
+nii mip scans/ out/ --view axial --window 10
 ```
 
 ### Large Window for Strong Enhancement

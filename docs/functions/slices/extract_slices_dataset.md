@@ -13,12 +13,12 @@ Batch extract 2D slices from all 3D volumes in a dataset folder, with flexible o
 extract_slices_dataset(
     nii_folder: str,
     output_path: str,
-    view: str = "axial",
-    saving_mode: str = "case",
-    target_size: Optional[Tuple[int, int]] = None,
+    view: str = 'axial',
+    saving_mode: str = 'case',
+    target_size: Optional[tuple[int, int]] = None,
     pad_value: float = 0.0,
     save_stats: bool = False
-) -> None
+) -> int
 ```
 
 ## Overview
@@ -32,11 +32,13 @@ This function processes all NIfTI volumes in a dataset folder and extracts 2D sl
 
 The function is designed to prepare large medical imaging datasets for 2D deep learning models, visualization, or quality control workflows.
 
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+
 ## Parameters
 
 | Name          | Type                        | Default    | Description                                                                                          |
 |---------------|-----------------------------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`  | `str`                       | *required* | Path to the directory containing NIfTI volumes in `.nii.gz` format.                                 |
+| `nii_folder`  | `str`                       | *required* | Path to the directory containing NIfTI volumes in `.nii.gz` or `.nii` format.                                 |
 | `output_path` | `str`                       | *required* | Root directory where extracted slices will be saved.                                                |
 | `view`        | `str`                       | `"axial"`  | Anatomical view for extraction: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
 | `saving_mode` | `str`                       | `"case"`   | Organization mode: `"case"` (folder per file) or `"view"` (shared folder).                         |
@@ -46,7 +48,7 @@ The function is designed to prepare large medical imaging datasets for 2D deep l
 
 ## Returns
 
-`None` – The function saves TIFF images to disk.
+`int` – Total number of extracted slices.
 
 ## Output Organization
 
@@ -136,12 +138,12 @@ The file is named `<view>_slices_stats.csv` and saved in `output_path`.
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 | `ValueError`         | Invalid `view` or `saving_mode`                                    |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **Output Format**: Slices are saved as TIFF (`.tif`) images
 - **Progress Display**: Shows progress bar with current file being processed
 - **Error Handling**: Files that fail are skipped with error messages
@@ -163,6 +165,16 @@ extract_slices_dataset(
     saving_mode="case"
 )
 # Creates: extracted/images/case_001/axial/case_001_axial_000.tif, ...
+```
+
+![Slices exported along the three views](../../images/ops/extract_slices.png)
+
+*The same operation is applied to every file in the folder. The axial, coronal and sagittal files as an image viewer opens them.*
+
+Command line:
+
+```bash
+nii slices scans/ out/ --view axial
 ```
 
 ### With Statistics Tracking

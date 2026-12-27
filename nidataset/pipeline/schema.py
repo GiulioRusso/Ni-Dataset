@@ -13,7 +13,9 @@ A pipeline file (``.yaml`` / ``.yml`` with PyYAML, or ``.json``) looks like::
         nii_folder: "{images}"    # every other key is a kwarg of the op
         saving_mode: view
 
-String kwargs may use ``{<dataset key>}``, ``{output}`` and ``{view}`` placeholders.
+String kwargs may use ``{<dataset key>}``, ``{output}`` and ``{view}`` placeholders
+(``{{`` / ``}}`` for literal braces). Mappings and strings inside lists are passed
+through untouched.
 Each step writes to ``{output}/<name>`` (``name`` defaults to ``op``) unless it
 sets ``output_path`` itself.
 """

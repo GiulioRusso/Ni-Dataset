@@ -13,12 +13,12 @@ Generate a synthetic heatmap volume by summing all NIfTI files in a folder to vi
 generate_heatmap_volume(
     nii_folder: str,
     output_path: str,
-    output_filename: str = "heatmap_volume.nii.gz",
+    output_filename: str = 'heatmap_volume.nii.gz',
     use_mean: bool = True,
     clip_to_input_range: bool = True,
     normalize: bool = False,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
@@ -40,7 +40,7 @@ This is essential for:
 - Identifying hotspots or regions of high activity
 - Building ensemble predictions from multiple models
 
-<br> <img src="../images/heatmap.png" width="100%"> <br>
+<br> <img src="../../images/heatmap.png" width="100%"> <br>
 
 ## Parameters
 
@@ -56,7 +56,7 @@ This is essential for:
 
 ## Returns
 
-`None` — The function saves the heatmap volume to disk.
+`str` – Path to the saved heatmap volume.
 
 ## Output Files
 
@@ -153,7 +153,7 @@ The function generates a single output file:
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | Input folder does not exist or contains no `.nii.gz` files        |
+| `FileNotFoundError`  | Input folder does not exist or contains no `.nii.gz` or `.nii` files        |
 | `ValueError`         | Input volumes have mismatched shapes                               |
 | `ValueError`         | Input file is not 3D or cannot be loaded                          |
 
@@ -185,6 +185,10 @@ generate_heatmap_volume(
 )
 # Output shows probability (0-1) of voxel being in brain mask
 ```
+
+![Several lesion masks averaged into a heatmap](../../images/ops/generate_heatmap_volume.png)
+
+*Brighter colour means more cases have a lesion there.*
 
 ### Bounding Box Density Map
 Visualize where bounding boxes are most concentrated:

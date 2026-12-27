@@ -16,9 +16,9 @@ register_annotation_dataset(
     registered_folder: str,
     output_path: str,
     recalculate_bbox: bool = True,
-    saving_mode: str = "case",
+    saving_mode: str = 'case',
     debug: bool = False
-) -> None
+) -> list
 ```
 
 ## Overview
@@ -38,6 +38,8 @@ This is essential for:
 - Maintaining axis-aligned boxes across registrations
 - Preparing training data for detection models
 - Building standardized annotation collections for machine learning
+
+With `recalculate_bbox=True` every lesion (connected component of each label value) gets its own box and keeps its label value. Where boxes overlap, the smaller one wins.
 
 ## Parameters
 
@@ -122,7 +124,7 @@ output_path/
 
 ## Returns
 
-`None` — The function saves all transformed annotations to disk.
+`list` – Paths of the saved annotations.
 
 ## Output Files
 
@@ -163,7 +165,7 @@ When using `register_annotation_dataset`, the function will:
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | `annotation_folder` does not exist or contains no `.nii.gz` files |
+| `FileNotFoundError`  | `annotation_folder` does not exist or contains no `.nii.gz` or `.nii` files |
 | `ValueError`         | `saving_mode` is not `"case"` or `"folder"`                       |
 
 ## Usage Notes
@@ -207,6 +209,10 @@ register_annotation_dataset(
     debug=True
 )
 ```
+
+![Three lesion boxes moved to the registered image](../../images/ops/register_annotation.png)
+
+*The same operation is applied to every file in the folder. Each lesion keeps its own box, rebuilt around the moved shape.*
 
 ### Basic Usage - Folder Mode
 Process annotations after folder-mode registration:

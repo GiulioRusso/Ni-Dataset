@@ -13,7 +13,7 @@ Create a montage (grid) of evenly-spaced slices from a NIfTI volume for quick vi
 create_slice_montage(
     nii_path: str,
     output_path: str,
-    view: str = "axial",
+    view: str = 'axial',
     num_slices: int = 16,
     cols: int = 4,
     debug: bool = False
@@ -31,6 +31,8 @@ This is useful for:
 - Comparing volumes at a glance
 
 The output is saved as `<PREFIX>_montage_<VIEW>.png`.
+
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
 
 ## Parameters
 
@@ -81,7 +83,7 @@ The grid is organized as:
 |---------------------|----------------------------------------|
 | `FileNotFoundError` | Input file does not exist              |
 | `ValueError`        | Invalid view parameter                 |
-| `ValueError`        | File is not a valid `.nii.gz` format   |
+| `ValueError`        | File is not a valid `.nii.gz` or `.nii` format   |
 
 ## Usage Notes
 
@@ -102,6 +104,16 @@ create_slice_montage(
     output_path="thumbnails/"
 )
 # Output: thumbnails/brain_scan_montage_axial.png
+```
+
+![A volume rendered as a grid of slices](../../images/ops/create_slice_montage.png)
+
+*The slices are spread over the whole volume.*
+
+Command line:
+
+```bash
+nii preview scan.nii.gz out/ --view axial
 ```
 
 ### Custom Grid Layout

@@ -9,7 +9,10 @@ import json
 import logging
 import os
 from collections.abc import Generator
-from typing import Callable
+from typing import Callable, Optional
+
+import nibabel as nib
+import numpy as np
 
 logger = logging.getLogger("nidataset")
 
@@ -52,7 +55,7 @@ def list_nifti_files(folder: str) -> list[str]:
     """
     if not os.path.isdir(folder):
         raise FileNotFoundError(f"Error: the folder '{folder}' does not exist.")
-    nii_files = sorted(f for f in os.listdir(folder) if is_nifti(f))
+    nii_files = sorted(f for f in os.listdir(folder) if is_nifti(f) and not f.startswith("._"))
     if not nii_files:
         raise FileNotFoundError(f"Error: no NIfTI files found in '{folder}'.")
     return nii_files
@@ -148,3 +151,71 @@ def load_mapping(path: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError(f"Config root must be a mapping, got {type(data).__name__}.")
     return data
+
+
+def load_volume(nii_path: str) -> tuple[nib.Nifti1Image, np.ndarray]:
+    """
+    Validate and load a NIfTI file, keeping the on-disk dtype.
+
+    ``get_fdata()`` always returns float64; writing that back under an integer header
+    makes nibabel rescale the values, so label 1 comes back as 0.996. Use this wherever
+    voxels are moved rather than computed.
+    """
+    validate_nifti_path(nii_path)
+    img = nib.load(nii_path)
+    return img, np.asarray(img.dataobj)
+
+
+def save_volume(data: np.ndarray, affine: np.ndarray, header, out_file: str) -> str:
+    """
+    Save *data* with the header's dtype set to match the array, so values are stored exactly.
+
+    bool is stored as uint8, and int64/uint64 as int32 when the values fit (else float64):
+    NIfTI tools handle 64-bit integers poorly.
+    """
+    data = np.asarray(data)
+    if data.dtype == bool:
+        data = data.astype(np.uint8)
+    elif data.dtype in (np.int64, np.uint64):
+        info = np.iinfo(np.int32)
+        fits = data.size == 0 or (data.min() >= info.min and data.max() <= info.max)
+        data = data.astype(np.int32 if fits else np.float64)
+    header = header.copy() if header is not None else nib.Nifti1Header()
+    header.set_data_dtype(data.dtype)
+    header.set_slope_inter(1, 0)
+    nib.save(nib.Nifti1Image(data, affine, header=header), out_file)
+    return out_file
+
+
+def warn_if_not_xyz(affine: np.ndarray, nii_path: str) -> None:
+    """
+    Warn when array axes are not ordered (left-right, front-back, up-down).
+
+    View names map to fixed array axes (axial=2, coronal=1, sagittal=0). It is a warning,
+    not an error, because ``swap_nifti_views`` produces such volumes on purpose.
+    """
+    codes = nib.aff2axcodes(affine)
+    order = [next((i for i, pair in enumerate(("LR", "PA", "IS")) if c in pair), None) if c else None for c in codes]
+    if order != [0, 1, 2]:
+        name = "".join(c or "?" for c in codes)
+        logger.warning(
+            "'%s' has orientation %s: view names refer to array axes, so 'axial' is not anatomically axial here. "
+            "Run reorient() (`nii reorient`) first.",
+            nii_path,
+            name,
+        )
+
+
+def warn_if_affine_differs(affine_a: np.ndarray, affine_b: np.ndarray, name_a: str, name_b: str) -> None:
+    """Warn when two volumes sharing a voxel grid sit at different places in world space."""
+    if not np.allclose(affine_a, affine_b, atol=1e-3):
+        logger.warning("'%s' and '%s' have different affines; voxels are compared by index only.", name_a, name_b)
+
+
+def find_mask(mask_folder: str, nii_file: str) -> Optional[str]:
+    """Mask of *nii_file*: same filename, else ``<PREFIX>_mask.nii.gz``."""
+    for name in (nii_file, f"{strip_nifti_ext(nii_file)}_mask.nii.gz"):
+        path = os.path.join(mask_folder, name)
+        if os.path.isfile(path):
+            return path
+    return None

@@ -51,6 +51,47 @@ Or describe the whole chain in one config and run it from the shell — see [Pip
 nii run pipeline.yaml            # QC -> slices -> registration -> ... + run_manifest.json
 ```
 
+## 🆕 One command per task
+
+| Task | Commands |
+|------|----------|
+| Inspect and analyse | `nii info`, `nii stats`, `nii compare`, `nii split` |
+| Geometry | `nii reorient`, `rotate`, `flip`, `crop`, `crop-content`, `crop-pad`, `resample`, `resample-to`, `apply-transform` |
+| Intensities and masks | `nii window`, `normalize`, `rescale`, `brain-mask`, `apply-mask`, `remap-labels`, `bbox` |
+| 2D exports | `nii slices`, `annotations`, `mip`, `overlay`, `preview` |
+| Brain CTA | `nii skull-strip`, `register`, `register-mask`, `register-annotation` |
+| Conversion | `nii from-dicom`, `to-dicom`, `to-numpy`, `from-numpy` |
+| Pipelines and QC | `nii run`, `niqc` |
+
+```bash
+nii reorient scans/ out/ --orientation RAS
+```
+
+![reorient a volume to RAS](./images/ops/reorient.png)
+
+```bash
+nii window scans/ out/ --preset brain
+```
+
+![CT brain window](./images/ops/windowing.png)
+
+```bash
+nii brain-mask scans/ masks/
+```
+
+![threshold-based brain mask](./images/ops/generate_brain_mask.png)
+
+```bash
+nii bbox seg.nii.gz out/ --label 1
+```
+
+![bounding boxes around lesions](./images/ops/extract_bounding_boxes.png)
+
+Every command, with its figure, is in the [`nii` CLI reference](nii/cli.md). The figures show a synthetic head.
+
+Folder runs return exit code `1` when some files failed or were skipped, `2` on errors.
+Some behaviour changed since 0.9.1: read the [changelog](https://github.com/GiulioRusso/Ni-Dataset/blob/main/CHANGELOG.md) before rerunning old workflows.
+
 ## 🧭 Where to go next
 
 | I want to… | Go to |
@@ -58,7 +99,7 @@ nii run pipeline.yaml            # QC -> slices -> registration -> ... + run_man
 | Install, extras, FSL, templates | [Installation](installation.md) |
 | Run a reproducible multi-step pipeline | [Pipelines (`nii run`)](pipeline/index.md) |
 | Check a dataset before training | [Quality Control](qc/index.md) |
-| Rotate / flip / crop / convert from the shell | [Quick Operations (`nii`)](nii/index.md) |
+| Do one operation from the shell | [Quick Operations (`nii`)](nii/index.md) |
 | Look up a function | [Package Functions](functions/index.md) |
 | See what changed | [Changelog](https://github.com/GiulioRusso/Ni-Dataset/blob/main/CHANGELOG.md) |
 | Cite nidataset | [`CITATION.cff`](https://github.com/GiulioRusso/Ni-Dataset/blob/main/CITATION.cff) |

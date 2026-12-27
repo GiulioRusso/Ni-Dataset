@@ -14,7 +14,7 @@ dataset_annotations_info(
     nii_folder: str,
     output_path: str,
     annotation_value: int = 1
-) -> None
+) -> list[list]
 ```
 
 ## Overview
@@ -32,13 +32,13 @@ Each connected region with the specified annotation value gets its own bounding 
 
 | Name               | Type  | Default    | Description                                                                                  |
 |--------------------|-------|------------|----------------------------------------------------------------------------------------------|
-| `nii_folder`       | `str` | *required* | Path to the directory containing annotation volumes in `.nii.gz` format.                    |
+| `nii_folder`       | `str` | *required* | Path to the directory containing annotation volumes in `.nii.gz` or `.nii` format.                    |
 | `output_path`      | `str` | *required* | Directory where the CSV file will be saved. Created automatically if it doesn't exist.      |
 | `annotation_value` | `int` | `1`        | Voxel value representing the region of interest in the annotation masks.                    |
 
 ## Returns
 
-`None` – The function saves results to disk.
+`list[list]` – The rows written to the CSV.
 
 ## Output File
 
@@ -75,11 +75,11 @@ The function uses connected component labeling to identify separate instances of
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **Progress Display**: Shows a progress bar with file count during processing
 - **Error Handling**: Files that fail to process are skipped with error messages
 - **Output Directory**: Automatically created if it doesn't exist
@@ -100,6 +100,10 @@ dataset_annotations_info(
 )
 # Creates: results/bboxes/dataset_annotations_info.csv
 ```
+
+![Bounding boxes around lesions in a mask](../../images/ops/extract_bounding_boxes.png)
+
+*This function lists one such box per row of its CSV.*
 
 ### Multiple Annotation Values
 Process different anatomical structures separately:

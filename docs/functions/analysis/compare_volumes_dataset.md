@@ -14,7 +14,7 @@ compare_volumes_dataset(
     nii_folder_a: str,
     nii_folder_b: str,
     output_path: str,
-    metrics: Optional[List[str]] = None,
+    metrics: Optional[list[str]] = None,
     debug: bool = False
 ) -> str
 ```
@@ -27,6 +27,8 @@ This is useful for:
 - Batch evaluation of segmentation predictions against ground truth
 - Comparing registration results across an entire dataset
 - Quantifying differences between two processing pipelines
+
+Use `hausdorff_mm` for distances in mm. Pairs with different affines log a warning and are compared voxel by voxel.
 
 ## Parameters
 
@@ -83,6 +85,16 @@ csv_path = compare_volumes_dataset(
     metrics=["dice", "jaccard", "hausdorff"]
 )
 print(f"Results saved to: {csv_path}")
+```
+
+![Two lesion masks and the metrics returned](../../images/ops/compare_volumes.png)
+
+*The same operation is applied to every file in the folder. The two masks overlap only partly, which gives a Dice below 0.5.*
+
+Command line:
+
+```bash
+nii compare pred/ truth/ report/ --metrics dice hausdorff_mm
 ```
 
 ### Analyze Results

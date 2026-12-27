@@ -40,6 +40,8 @@ You can specify the window parameters directly or use a named preset. The output
 | `liver`        | 60     | 160   | Liver                                |
 | `mediastinum`  | 50     | 350   | Mediastinal structures               |
 
+Floating point results are stored as float32.
+
 ## Parameters
 
 | Name            | Type    | Default    | Description                                                                            |
@@ -92,6 +94,16 @@ windowing(
     preset="brain"
 )
 # Output: windowed/ct_scan_windowed_brain.nii.gz
+```
+
+![The same slice with no window, brain window and bone window](../../images/ops/windowing.png)
+
+*The brain window makes the lesions visible.*
+
+Command line:
+
+```bash
+nii window scan.nii.gz out/ --preset brain
 ```
 
 ### Custom Window Parameters

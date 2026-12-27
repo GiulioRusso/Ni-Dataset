@@ -10,6 +10,7 @@ from tqdm import tqdm
 from ._helpers import (
     ensure_dir,
     list_nifti_files,
+    load_volume,
 )
 
 logger = logging.getLogger("nidataset")
@@ -18,11 +19,44 @@ logger = logging.getLogger("nidataset")
 # Info
 
 
+def volume_info(nii_path: str) -> dict:
+    """
+    Metadata of one NIfTI file, as plain JSON-serialisable types.
+
+    :param nii_path: Path to the NIfTI file.
+
+    :returns: Dictionary with ``file`` (name), ``shape``, ``spacing`` (mm),
+        ``orientation`` (axis codes, e.g. ``"RAS"``), ``dtype`` (on disk),
+        ``min``, ``max`` (after header scaling), ``size_mm`` (field of view),
+        ``sform_code`` and ``qform_code``.
+
+    :raises FileNotFoundError: If the file does not exist.
+    :raises ValueError: If the file is not a NIfTI file.
+
+    Example:
+        >>> volume_info("scan.nii.gz")["spacing"]
+    """
+    img, data = load_volume(nii_path)
+    spacing = [float(z) for z in img.header.get_zooms()[:3]]
+    return {
+        "file": os.path.basename(nii_path),
+        "shape": [int(n) for n in data.shape],
+        "spacing": spacing,
+        "orientation": "".join(code or "?" for code in nib.aff2axcodes(img.affine)),
+        "dtype": img.get_data_dtype().name,
+        "min": data.min().item(),
+        "max": data.max().item(),
+        "size_mm": [n * z for n, z in zip(data.shape, spacing)],
+        "sform_code": int(img.header["sform_code"]),
+        "qform_code": int(img.header["qform_code"]),
+    }
+
+
 def dataset_images_info(nii_folder: str, output_path: str) -> list[list]:
     """
     Extracts metadata from all NIfTI files in a dataset and saves it as a CSV
     named 'dataset_images_info.csv'. Extracted metadata includes image shape,
-    voxel size, data type, intensity range, brain voxel count, brain volume,
+    voxel size, on-disk data type, intensity range, brain voxel count, brain volume,
     and bounding box coordinates of nonzero voxels.
 
     Columns:
@@ -56,7 +90,7 @@ def dataset_images_info(nii_folder: str, output_path: str) -> list[list]:
 
             shape = nii_data.shape
             voxel_size = header.get_zooms()[:3]
-            dtype = nii_data.dtype
+            dtype = header.get_data_dtype()
             min_intensity = np.min(nii_data)
             max_intensity = np.max(nii_data)
 

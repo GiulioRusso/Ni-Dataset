@@ -7,4 +7,4 @@ has_children: true
 
 # Preprocessing
 
-Functions from `nidataset.preprocessing`.
+Functions from `nidataset.preprocessing`: skull stripping, MIP, resampling (`resampling`, `resample_to_spacing`), registration.

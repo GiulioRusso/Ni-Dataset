@@ -14,7 +14,7 @@ compute_volume_statistics(
     nii_path: str,
     mask_path: Optional[str] = None,
     debug: bool = False
-) -> Dict[str, float]
+) -> dict[str, float]
 ```
 
 ## Overview
@@ -65,7 +65,7 @@ This is useful for:
 | Exception           | Condition                              |
 |---------------------|----------------------------------------|
 | `FileNotFoundError` | Input file does not exist              |
-| `ValueError`        | File is not a valid `.nii.gz` format   |
+| `ValueError`        | File is not a valid `.nii.gz` or `.nii` format   |
 
 ## Usage Notes
 
@@ -86,6 +86,16 @@ print(f"Mean: {stats['mean']:.2f}")
 print(f"Std:  {stats['std']:.2f}")
 print(f"Range: [{stats['min']:.2f}, {stats['max']:.2f}]")
 print(f"SNR:  {stats['snr']:.2f}")
+```
+
+![Intensity statistics inside a brain mask](../../images/ops/compute_volume_statistics.png)
+
+*Only voxels inside the mask enter the histogram and the numbers.*
+
+Command line:
+
+```bash
+nii stats scan.nii.gz --mask mask.nii.gz
 ```
 
 ### With Brain Mask

@@ -53,6 +53,12 @@ same geometry-match core, so the alignment guarantee is identical.
 `components_annotation` (count + largest sizes) alongside the standard alignment
 values.
 
+## Unreadable files
+
+A corrupt or truncated file gives a `readable_image`, `readable_mask` or `readable_annotation`
+error in the report, and the coherence checks are skipped. A missing file still raises
+`FileNotFoundError`.
+
 ## Examples
 
 ```python

@@ -1,7 +1,7 @@
 ---
 title: flip_volume
 parent: Quick Operations (nii)
-nav_order: 3
+nav_order: 4
 ---
 
 # `flip_volume`
@@ -53,6 +53,7 @@ The output is saved as `<PREFIX>_flip<axis>.nii.gz`.
 | `FileNotFoundError` | Input file does not exist                    |
 | `ValueError`        | Input file is not a valid `.nii.gz` / `.nii` |
 | `ValueError`        | `axis` is not `0`, `1`, or `2`               |
+| `ValueError`        | The volume is not 3D |
 
 ## Usage Notes
 
@@ -69,6 +70,9 @@ from nidataset.spatial import flip_volume
 flip_volume("scan.nii.gz", "out/", axis=0)
 # Output: out/scan_flip0.nii.gz
 ```
+
+![Axial slice before and after mirroring along axis 0](../images/ops/flip_volume.png)
+*The orientation code changes from RAS to LAS; world positions are kept.*
 
 ## Typical Workflow
 

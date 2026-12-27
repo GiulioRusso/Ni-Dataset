@@ -13,8 +13,8 @@ Normalize the intensity values of a 3D NIfTI volume using z-score, min-max, perc
 intensity_normalization(
     nii_path: str,
     output_path: str,
-    method: str = "zscore",
-    percentile_range: Tuple[float, float] = (1.0, 99.0),
+    method: str = 'zscore',
+    percentile_range: tuple[float, float] = (1.0, 99.0),
     reference_path: Optional[str] = None,
     debug: bool = False
 ) -> str
@@ -39,6 +39,8 @@ The output is saved as `<PREFIX>_normalized.nii.gz`.
 | `minmax`      | `(x - min) / (max - min)`                      | [0, 1]       | Neural network inputs          |
 | `percentile`  | Clip to percentile range, then min-max          | [0, 1]       | Robust to intensity outliers   |
 | `histogram`   | Match histogram to reference via quantile mapping | varies     | Multi-site harmonization       |
+
+Floating point results are stored as float32.
 
 ## Parameters
 
@@ -92,6 +94,16 @@ intensity_normalization(
     output_path="normalized/",
     method="zscore"
 )
+```
+
+![Histograms before and after normalization](../../images/ops/intensity_normalization.png)
+
+*The shape stays, only the value axis changes.*
+
+Command line:
+
+```bash
+nii normalize scan.nii.gz out/ --method zscore
 ```
 
 ### Min-Max Normalization

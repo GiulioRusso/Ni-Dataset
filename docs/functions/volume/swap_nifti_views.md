@@ -16,7 +16,7 @@ swap_nifti_views(
     source_view: str,
     target_view: str,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
@@ -36,11 +36,13 @@ This is useful for:
 - Matching orientations for registration or comparison
 - Creating consistent visualization views
 
+Label values are preserved exactly, so it is safe on segmentation masks.
+
 ## Parameters
 
 | Name          | Type   | Default    | Description                                                                                          |
 |---------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`  | *required* | Path to the input volume in `.nii.gz` format.                                                       |
+| `nii_path`    | `str`  | *required* | Path to the input volume in `.nii.gz` or `.nii` format.                                                       |
 | `output_path` | `str`  | *required* | Directory where the reoriented volume will be saved. Created automatically if it doesn't exist.     |
 | `source_view` | `str`  | *required* | Current anatomical orientation: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
 | `target_view` | `str`  | *required* | Desired anatomical orientation: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
@@ -48,7 +50,7 @@ This is useful for:
 
 ## Returns
 
-`None` – The function saves the reoriented volume to disk.
+`str` – Path to the saved volume.
 
 ## Output File
 
@@ -129,14 +131,14 @@ This preserves each voxel's world coordinate by construction.
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                     |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | Input is not a 3D volume                                          |
 | `ValueError`         | Invalid source or target view                                      |
 | `ValueError`         | Invalid view swap combination                                      |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
 - **Bidirectional**: All view swaps work in both directions
 - **Spatial Metadata**: Affine and header are updated appropriately
@@ -159,6 +161,10 @@ swap_nifti_views(
 )
 # Output: scans/reoriented/brain_axial_swapped_axial_to_sagittal.nii.gz
 ```
+
+![Axial to coronal view swap](../../images/ops/swap_nifti_views.png)
+
+*The array axes are reordered, so the letters on the edges change.*
 
 ### With Debug Information
 Enable verbose output:

@@ -36,6 +36,10 @@ Human-readable and coloured: `✓` ok, `⚠` warning, `✗` error, with a final 
 line. For datasets, items are printed worst-first followed by the cross-dataset
 distributions. Colour auto-disables when output is not a TTY or `NO_COLOR` is set.
 
+A corrupt or truncated file is an `error` result (exit `1` with `--strict`), and it does
+not stop the other items. Relative paths in a CSV manifest are also resolved from the
+CSV's folder. `--json` output is always valid JSON: NaN and infinity are written as `null`.
+
 ## Exit codes
 
 | Code | Condition |
@@ -46,6 +50,9 @@ distributions. Colour auto-disables when output is not a TTY or `NO_COLOR` is se
 
 This makes `niqc --strict` a clean CI / pre-commit gate before a training run:
 warnings inform without failing, only genuine corruption blocks the pipeline.
+
+![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+*Green border: all checks passed. Orange border: an error; the text under each image says why.*
 
 ## Examples
 

@@ -164,3 +164,59 @@ def test_registration_honours_explicit_learning_rate(ct_dataset, tmp_path):
     assert params[:3] == (0.0, 0.0, 0.0)
     moved = _register(ct_dataset, tmp_path / "b", **FAST_REG)  # estimated rate
     assert moved[:3] != (0.0, 0.0, 0.0)
+
+
+def test_mip_keeps_dtype_and_warns_on_orientation(tmp_path, caplog):
+    src = save_nifti(tmp_path / "v.nii.gz", np.arange(27, dtype=np.int16).reshape(3, 3, 3), np.eye(4)[[2, 1, 0, 3]])
+    out = nid.mip(src, str(tmp_path / "o"), window_size=1)
+    assert np.asarray(nib.load(out).dataobj).dtype == np.int16
+    assert caplog.text.count("has orientation") == 1
+
+
+@pytest.mark.parametrize(("fill_value", "expected"), [(None, -1000), (-5.0, -5)])
+def test_registration_fill_value(ct_dataset, tmp_path, fill_value, expected):
+    # A template that reaches far beyond the scan: the extra voxels are outside its field of view.
+    src = os.path.join(ct_dataset["images"], "case01.nii.gz")
+    img = nib.load(src)
+    data = img.get_fdata()
+    data[data < 5] = -1000
+    scan = save_nifti(tmp_path / "scan.nii.gz", data.astype(np.float32), img.affine)
+    big = img.affine.copy()
+    big[:3, 3] -= 30
+    template = save_nifti(tmp_path / "t.nii.gz", np.pad(data, 30).astype(np.float32), big)
+    mask = os.path.join(ct_dataset["masks"], "case01_mask.nii.gz")
+    template_mask = save_nifti(tmp_path / "tm.nii.gz", np.pad(nib.load(mask).get_fdata(), 30).astype(np.uint8), big)
+    out = nid.register_CTA(scan, mask, template, template_mask, str(tmp_path / "o"), fill_value=fill_value, **FAST_REG)
+    assert nib.load(out).get_fdata()[0, 0, 0] == expected
+
+
+def _identity_transform(tmp_path):
+    path = str(tmp_path / "id.tfm")
+    sitk.WriteTransform(sitk.Euler3DTransform(), path)
+    return path
+
+
+def test_register_annotation_keeps_one_box_per_lesion(tmp_path):
+    data = np.zeros((20, 20, 20), np.int16)
+    data[2:5, 2:5, 2:5] = 1
+    data[10:13, 10:13, 10:13] = 1  # second lesion, same label
+    data[15:18, 2:6, 2:4] = 300
+    src = save_nifti(tmp_path / "p_bbox.nii.gz", data)
+    ref = save_nifti(tmp_path / "ref.nii.gz", np.zeros_like(data))
+    out = nid.register_annotation(src, _identity_transform(tmp_path), ref, str(tmp_path / "out.nii.gz"))
+    got = np.asarray(nib.load(out).dataobj)
+    assert np.issubdtype(got.dtype, np.integer)
+    np.testing.assert_array_equal(got, data)
+
+
+def test_register_datasets_strip_only_the_suffix(tmp_path):
+    prefix = "a_mask_b_bbox_c"
+    zeros = np.zeros((4, 4, 4), np.uint8)
+    save_nifti(tmp_path / "masks" / f"{prefix}_mask.nii.gz", zeros)
+    save_nifti(tmp_path / "ann" / f"{prefix}_bbox.nii.gz", zeros)
+    reg = tmp_path / "reg"
+    save_nifti(reg / f"{prefix}_registered.nii.gz", zeros)
+    sitk.WriteTransform(sitk.Euler3DTransform(), str(reg / f"{prefix}_transformation.tfm"))
+    for func, folder in ((nid.register_mask_dataset, "masks"), (nid.register_annotation_dataset, "ann")):
+        out = func(str(tmp_path / folder), str(reg), str(reg), str(tmp_path / "o"), saving_mode="folder")
+        assert len(out) == 1

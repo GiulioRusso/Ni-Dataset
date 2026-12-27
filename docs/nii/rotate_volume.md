@@ -1,7 +1,7 @@
 ---
 title: rotate_volume
 parent: Quick Operations (nii)
-nav_order: 1
+nav_order: 2
 ---
 
 # `rotate_volume`
@@ -57,6 +57,7 @@ The output is saved as `<PREFIX>_rot<k>.nii.gz`.
 | `FileNotFoundError` | Input file does not exist                                   |
 | `ValueError`        | Input file is not a valid `.nii.gz` / `.nii`                |
 | `ValueError`        | `axes` are not two distinct values from `(0, 1, 2)`         |
+| `ValueError`        | The volume is not 3D |
 
 ## Usage Notes
 
@@ -74,6 +75,9 @@ from nidataset.spatial import rotate_volume
 rotate_volume("scan.nii.gz", "out/", k=1, axes=(0, 1))
 # Output: out/scan_rot1.nii.gz
 ```
+
+![Axial slice before and after a 90 degree rotation](../images/ops/rotate_volume.png)
+*The array turns and the orientation letters follow the anatomy.*
 
 ### Rotate 180° in a different plane
 

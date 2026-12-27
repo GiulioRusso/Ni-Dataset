@@ -17,7 +17,7 @@ register_mask(
     output_path: str,
     is_binary: bool = True,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
@@ -37,8 +37,8 @@ This is essential for:
 - Ensuring spatial consistency in multi-modal analyses
 - Creating population-based mask atlases
 
-<br><img src="../images/register-mask-1.png" width="100%"><br>
-<br><img src="../images/register-mask-2.png" width="100%"><br>
+<br><img src="../../images/register-mask-1.png" width="100%"><br>
+<br><img src="../../images/register-mask-2.png" width="100%"><br>
 
 ## Parameters
 
@@ -53,7 +53,7 @@ This is essential for:
 
 ## Returns
 
-`None` — The function saves the transformed mask to disk.
+`str` – Path to the saved mask.
 
 ## Output Files
 
@@ -171,6 +171,16 @@ register_mask(
     debug=True
 )
 # Prints: Registered mask saved at: 'registered/scan_vessel_registered_mask.nii.gz'
+```
+
+![A mask moved with the registration transform](../../images/ops/register_mask.png)
+
+*Without the transform the mask does not fit the registered image.*
+
+Command line:
+
+```bash
+nii register-mask scan_mask.nii.gz out/ --transform scan_transformation.tfm --reference scan_registered.nii.gz
 ```
 
 ### Register Multiple Masks

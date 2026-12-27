@@ -8,18 +8,22 @@ and format conversion helpers.
 import locale
 import logging
 import os
+import uuid
 from contextlib import contextmanager
 from typing import Optional
 
 import nibabel as nib
 import numpy as np
 import SimpleITK as sitk
+from skimage.exposure import match_histograms
 from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
     list_nifti_files,
+    load_volume,
     run_nifti_dataset,
+    save_volume,
     strip_nifti_ext,
     validate_nifti_path,
 )
@@ -45,10 +49,11 @@ def intensity_normalization(
         - ``"zscore"``       - Zero-mean, unit-variance normalization.
         - ``"minmax"``       - Scale to [0, 1] range.
         - ``"percentile"``   - Clip to the given percentile range, then min-max.
-        - ``"histogram"``    - Match histogram to a reference volume.
+        - ``"histogram"``    - Match histogram to a reference volume (equal input values
+          stay equal).
 
     Saves:
-        ``<PREFIX>_normalized.nii.gz``
+        ``<PREFIX>_normalized.nii.gz`` (float32)
 
     :param nii_path:         Path to the input NIfTI file.
     :param output_path:      Directory where the output will be saved.
@@ -71,11 +76,9 @@ def intensity_normalization(
     if method not in valid_methods:
         raise ValueError(f"Unknown method '{method}'. Choose from {sorted(valid_methods)}.")
 
-    validate_nifti_path(nii_path)
+    nii_img, data = load_volume(nii_path)
+    data = data.astype(np.float64)
     ensure_dir(output_path)
-
-    nii_img = nib.load(nii_path)
-    data = nii_img.get_fdata().astype(np.float64)
 
     if method == "zscore":
         mean = np.mean(data)
@@ -103,23 +106,12 @@ def intensity_normalization(
         validate_nifti_path(reference_path)
         ref_data = nib.load(reference_path).get_fdata().ravel()
 
-        # Histogram matching via sorted-quantile mapping
-        src_sorted = np.sort(data.ravel())
-        ref_sorted = np.sort(ref_data)
-        interp_values = np.interp(
-            np.linspace(0, 1, len(src_sorted)),
-            np.linspace(0, 1, len(ref_sorted)),
-            ref_sorted,
-        )
-        dict(zip(src_sorted, interp_values))
-        sort_idx = np.argsort(data.ravel())
-        matched = np.empty_like(data.ravel())
-        matched[sort_idx] = interp_values
-        data = matched.reshape(data.shape)
+        # CDF matching on unique values, so tied inputs map to a single output value
+        data = match_histograms(data.ravel(), ref_data).reshape(data.shape)
 
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     out_file = os.path.join(output_path, f"{prefix}_normalized.nii.gz")
-    nib.save(nib.Nifti1Image(data.astype(np.float32), nii_img.affine, nii_img.header), out_file)
+    save_volume(data.astype(np.float32), nii_img.affine, nii_img.header, out_file)
 
     if debug:
         logger.info("Normalized volume saved at: '%s' (method=%s)", out_file, method)
@@ -207,7 +199,7 @@ def windowing(
     liver, mediastinum.
 
     Saves:
-        ``<PREFIX>_windowed.nii.gz``
+        ``<PREFIX>_windowed.nii.gz`` (float32)
 
     :param nii_path:       Path to the input NIfTI file.
     :param output_path:    Directory for the output.
@@ -218,6 +210,8 @@ def windowing(
     :param debug:          If ``True``, logs details.
 
     :returns: Path to the saved windowed file.
+
+    :raises ValueError: If the preset is unknown, center/width are missing, or ``window_width <= 0``.
 
     Example
     -------
@@ -231,12 +225,12 @@ def windowing(
         window_center, window_width = CT_WINDOW_PRESETS[preset]
     elif window_center is None or window_width is None:
         raise ValueError("Specify either (window_center, window_width) or a preset name.")
+    if window_width <= 0:
+        raise ValueError(f"window_width must be > 0. Got {window_width}.")
 
-    validate_nifti_path(nii_path)
+    nii_img, data = load_volume(nii_path)
+    data = data.astype(np.float64)
     ensure_dir(output_path)
-
-    nii_img = nib.load(nii_path)
-    data = nii_img.get_fdata().astype(np.float64)
 
     low = window_center - window_width / 2.0
     high = window_center + window_width / 2.0
@@ -248,7 +242,7 @@ def windowing(
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     suffix = f"_windowed_{preset}" if preset else "_windowed"
     out_file = os.path.join(output_path, f"{prefix}{suffix}.nii.gz")
-    nib.save(nib.Nifti1Image(data.astype(np.float32), nii_img.affine, nii_img.header), out_file)
+    save_volume(data.astype(np.float32), nii_img.affine, nii_img.header, out_file)
 
     if debug:
         logger.info("Windowed volume saved at: '%s' (center=%.1f, width=%.1f)", out_file, window_center, window_width)
@@ -308,8 +302,18 @@ def windowing_dataset(
 # Resample to reference
 
 
+def _fill(image: "sitk.Image", fill_value: Optional[float]) -> float:
+    """Resampling background: *fill_value*, or the image minimum when None."""
+    return float(np.nanmin(sitk.GetArrayViewFromImage(image)) if fill_value is None else fill_value)
+
+
 def resample_to_reference(
-    nii_path: str, reference_path: str, output_path: str, interpolation: str = "linear", debug: bool = False
+    nii_path: str,
+    reference_path: str,
+    output_path: str,
+    interpolation: str = "linear",
+    debug: bool = False,
+    fill_value: Optional[float] = None,
 ) -> str:
     """
     Resample a NIfTI volume to match the spatial grid of a reference volume.
@@ -326,6 +330,8 @@ def resample_to_reference(
     :param output_path:    Directory for the output.
     :param interpolation:  ``"linear"`` (default), ``"nearest"``, or ``"bspline"``.
     :param debug:          If ``True``, logs details.
+    :param fill_value:     Value for voxels outside the input's field of view. ``None``
+                           uses the input's minimum (about -1000 HU for CT, 0 for masks).
 
     :returns: Path to the saved resampled file.
 
@@ -354,7 +360,7 @@ def resample_to_reference(
         reference,
         sitk.Transform(),
         interp_map[interpolation],
-        0.0,
+        _fill(moving, fill_value),
         moving.GetPixelID(),
     )
 
@@ -368,7 +374,12 @@ def resample_to_reference(
 
 
 def resample_to_reference_dataset(
-    nii_folder: str, reference_path: str, output_path: str, interpolation: str = "linear", debug: bool = False
+    nii_folder: str,
+    reference_path: str,
+    output_path: str,
+    interpolation: str = "linear",
+    debug: bool = False,
+    fill_value: Optional[float] = None,
 ) -> list[str]:
     """
     Resample all NIfTI files in a folder to match a reference volume.
@@ -378,6 +389,8 @@ def resample_to_reference_dataset(
     :param output_path:    Output directory.
     :param interpolation:  ``"linear"``, ``"nearest"``, or ``"bspline"``.
     :param debug:          If ``True``, logs details.
+    :param fill_value:     Value for voxels outside the input's field of view. ``None``
+                           uses the input's minimum (about -1000 HU for CT, 0 for masks).
 
     :returns: List of output file paths.
 
@@ -393,7 +406,14 @@ def resample_to_reference_dataset(
     for nii_file in tqdm(nii_files, desc="Resampling to reference", unit="file"):
         nii_path = os.path.join(nii_folder, nii_file)
         try:
-            out = resample_to_reference(nii_path, reference_path, output_path, interpolation=interpolation, debug=debug)
+            out = resample_to_reference(
+                nii_path,
+                reference_path,
+                output_path,
+                interpolation=interpolation,
+                debug=debug,
+                fill_value=fill_value,
+            )
             results.append(out)
         except Exception as e:
             logger.warning("Error resampling %s: %s", nii_file, e)
@@ -411,6 +431,7 @@ def apply_transform(
     output_path: str,
     interpolation: str = "linear",
     debug: bool = False,
+    fill_value: Optional[float] = None,
 ) -> str:
     """
     Apply a saved spatial transformation to any NIfTI volume.
@@ -427,6 +448,8 @@ def apply_transform(
     :param output_path:     Directory for the output.
     :param interpolation:   ``"linear"`` (default), ``"nearest"``, or ``"bspline"``.
     :param debug:           If ``True``, logs details.
+    :param fill_value:      Value for voxels outside the input's field of view. ``None``
+                            uses the input's minimum (about -1000 HU for CT, 0 for masks).
 
     :returns: Path to the saved transformed file.
 
@@ -459,7 +482,7 @@ def apply_transform(
         reference,
         transform,
         interp_map[interpolation],
-        0.0,
+        _fill(moving, fill_value),
         moving.GetPixelID(),
     )
 
@@ -519,6 +542,9 @@ def numpy_to_nifti(
     """
     Convert a NumPy ``.npy`` or ``.npz`` file to NIfTI format.
 
+    The array's dtype is kept (bool is stored as uint8, 64-bit integers as int32 when
+    they fit). The output is named after the input without ``.npy``/``.npz``.
+
     :param npy_path:         Path to the .npy or .npz file.
     :param output_path:      Directory for the output.
     :param affine:           4x4 affine matrix. If None, uses identity.
@@ -552,9 +578,11 @@ def numpy_to_nifti(
     elif affine is None:
         affine = np.eye(4)
 
-    prefix = os.path.splitext(os.path.splitext(os.path.basename(npy_path))[0])[0]
+    name = os.path.basename(npy_path)
+    stem, ext = os.path.splitext(name)
+    prefix = stem if ext.lower() in (".npy", ".npz") else name
     out_file = os.path.join(output_path, f"{prefix}.nii.gz")
-    nib.save(nib.Nifti1Image(data, affine, header=ref_header), out_file)
+    save_volume(data, affine, ref_header, out_file)
 
     if debug:
         logger.info("NIfTI file saved at: '%s'", out_file)
@@ -600,11 +628,9 @@ def rescale_intensity(
     if out_max <= out_min:
         raise ValueError(f"out_max must be > out_min. Got ({out_min}, {out_max}).")
 
-    validate_nifti_path(nii_path)
+    nii_img, data = load_volume(nii_path)
+    data = data.astype(np.float64)
     ensure_dir(output_path)
-
-    nii_img = nib.load(nii_path)
-    data = nii_img.get_fdata().astype(np.float64)
 
     lo = np.min(data) if in_min is None else in_min
     hi = np.max(data) if in_max is None else in_max
@@ -617,7 +643,7 @@ def rescale_intensity(
 
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     out_file = os.path.join(output_path, f"{prefix}_rescaled.nii.gz")
-    nib.save(nib.Nifti1Image(data.astype(np.float32), nii_img.affine, nii_img.header), out_file)
+    save_volume(data.astype(np.float32), nii_img.affine, nii_img.header, out_file)
 
     if debug:
         logger.info("Rescaled volume saved at: '%s' ([%.3g, %.3g] -> [%.3g, %.3g])", out_file, lo, hi, out_min, out_max)
@@ -687,45 +713,161 @@ def _sort_slices_along_normal(file_names) -> list:
 
 
 @_preserve_locale()
-def dicom_to_nifti(dicom_dir: str, output_path: str, debug: bool = False) -> str:
+def list_dicom_series(dicom_dir: str) -> list[dict]:
     """
-    Convert a directory of DICOM slices (one series) into a single NIfTI volume.
+    List the DICOM series found directly in a folder.
+
+    :param dicom_dir: Directory holding ``.dcm`` files.
+    :returns: One dict per series with keys ``series_uid``, ``n_slices``,
+              ``description`` and ``modality``. Empty if the folder has no DICOM.
+
+    :raises FileNotFoundError: If ``dicom_dir`` is not a directory.
+
+    Example
+    -------
+    >>> list_dicom_series("dicom/case_01/")
+    """
+    if not os.path.isdir(dicom_dir):
+        raise FileNotFoundError(f"DICOM directory not found: '{dicom_dir}'")
+
+    warnings_on = sitk.ProcessObject.GetGlobalWarningDisplay()
+    sitk.ProcessObject.SetGlobalWarningDisplay(False)  # GDCM warns on every folder without DICOM
+    try:
+        series = []
+        reader = sitk.ImageFileReader()
+        for uid in sitk.ImageSeriesReader.GetGDCMSeriesIDs(dicom_dir):
+            file_names = sitk.ImageSeriesReader.GetGDCMSeriesFileNames(dicom_dir, uid)
+            reader.SetFileName(file_names[0])
+            reader.ReadImageInformation()
+            tags = {
+                key: reader.GetMetaData(tag).strip() if reader.HasMetaDataKey(tag) else ""
+                for key, tag in (("description", "0008|103e"), ("modality", "0008|0060"))
+            }
+            series.append({"series_uid": uid, "n_slices": len(file_names), **tags})
+        return series
+    finally:
+        sitk.ProcessObject.SetGlobalWarningDisplay(warnings_on)
+
+
+def _convert_series(dicom_dir: str, series_uid: str, out_file: str) -> int:
+    """Write one DICOM series to *out_file*; return its slice count."""
+    reader = sitk.ImageSeriesReader()
+    file_names = reader.GetGDCMSeriesFileNames(dicom_dir, series_uid)
+    reader.SetFileNames(_sort_slices_along_normal(file_names))
+    sitk.WriteImage(reader.Execute(), out_file)
+    return len(file_names)
+
+
+@_preserve_locale()
+def dicom_to_nifti(dicom_dir: str, output_path: str, debug: bool = False, series_uid: Optional[str] = None) -> str:
+    """
+    Convert one DICOM series from a directory into a single NIfTI volume.
 
     Reads the series with SimpleITK's GDCM reader, preserving spacing, origin,
     and orientation. The output is named after the DICOM directory.
 
     Saves ``<DIRNAME>.nii.gz``.
 
-    :param dicom_dir:   Directory holding the ``.dcm`` slices of one series.
+    :param dicom_dir:   Directory holding the ``.dcm`` slices.
     :param output_path: Directory for the output NIfTI.
     :param debug:       If ``True``, logs the output path.
+    :param series_uid:  SeriesInstanceUID to convert. Required when the folder holds
+                        more than one series (see ``list_dicom_series``).
     :returns: Path to the saved NIfTI file.
 
     :raises FileNotFoundError: If ``dicom_dir`` is not a directory or has no series.
+    :raises ValueError: If there are several series and none was chosen, or
+                        ``series_uid`` is not in the folder.
 
     Example
     -------
     >>> from nidataset.transforms import dicom_to_nifti
     >>> dicom_to_nifti("dicom/case_01/", "out/")
     """
-    if not os.path.isdir(dicom_dir):
-        raise FileNotFoundError(f"DICOM directory not found: '{dicom_dir}'")
-    ensure_dir(output_path)
-
-    reader = sitk.ImageSeriesReader()
-    file_names = reader.GetGDCMSeriesFileNames(dicom_dir)
-    if not file_names:
+    series = list_dicom_series(dicom_dir)
+    if not series:
         raise FileNotFoundError(f"No DICOM series found in '{dicom_dir}'.")
-    reader.SetFileNames(_sort_slices_along_normal(file_names))
-    image = reader.Execute()
+    uids = [item["series_uid"] for item in series]
+    listing = ", ".join(f"{item['series_uid']} ({item['n_slices']} slices)" for item in series)
+    if series_uid is None:
+        if len(uids) > 1:
+            raise ValueError(f"'{dicom_dir}' holds {len(uids)} series, pass series_uid to choose one: {listing}")
+        series_uid = uids[0]
+    elif series_uid not in uids:
+        raise ValueError(f"Series '{series_uid}' not found in '{dicom_dir}'. Available: {listing}")
 
+    ensure_dir(output_path)
     name = os.path.basename(os.path.normpath(dicom_dir)) or "series"
     out_file = os.path.join(output_path, f"{name}.nii.gz")
-    sitk.WriteImage(image, out_file)
+    n_slices = _convert_series(dicom_dir, series_uid, out_file)
 
     if debug:
-        logger.info("NIfTI written from DICOM series at: '%s' (%d slices)", out_file, len(file_names))
+        logger.info("NIfTI written from DICOM series at: '%s' (%d slices)", out_file, n_slices)
     return out_file
+
+
+@_preserve_locale()
+def dicom_to_nifti_dataset(dicom_root: str, output_path: str, debug: bool = False) -> list[str]:
+    """
+    Convert every DICOM series in every folder below ``dicom_root`` (included).
+
+    Each output is named after the folder path relative to ``dicom_root``, with
+    separators replaced by ``_`` (the root itself uses its own name). Folders with
+    several series get a ``_<n>`` suffix, in ``list_dicom_series`` order.
+
+    :param dicom_root:  Top directory to search.
+    :param output_path: Directory for the output NIfTI files.
+    :param debug:       If ``True``, logs each output path.
+    :returns: List of saved NIfTI paths. Folders that fail are logged and skipped.
+
+    :raises FileNotFoundError: If ``dicom_root`` is not a directory or holds no DICOM series.
+
+    Example
+    -------
+    >>> dicom_to_nifti_dataset("dicom/", "out/")
+    """
+    if not os.path.isdir(dicom_root):
+        raise FileNotFoundError(f"DICOM directory not found: '{dicom_root}'")
+
+    found = False
+    results: list[str] = []
+    used: set = set()
+    for folder, subfolders, _ in tqdm(os.walk(dicom_root), desc="Converting DICOM", unit="folder"):
+        subfolders.sort()
+        try:
+            series = list_dicom_series(folder)
+        except Exception as e:
+            logger.warning("Error reading %s: %s", folder, e)
+            continue
+        if not series:
+            continue
+        found = True
+        relative = os.path.relpath(folder, dicom_root)
+        base = os.path.basename(os.path.abspath(dicom_root)) if relative == "." else relative.replace(os.sep, "_")
+        for n, item in enumerate(series, start=1):
+            name = f"{base}_{n}" if len(series) > 1 else base
+            while name in used:  # e.g. folders "a/b" and "a_b": never overwrite
+                name += "_dup"
+            used.add(name)
+            ensure_dir(output_path)
+            out_file = os.path.join(output_path, f"{name}.nii.gz")
+            try:
+                n_slices = _convert_series(folder, item["series_uid"], out_file)
+            except Exception as e:
+                logger.warning("Error converting %s (series %s): %s", folder, item["series_uid"], e)
+                continue
+            results.append(out_file)
+            if debug:
+                logger.info("NIfTI written at: '%s' (%d slices)", out_file, n_slices)
+
+    if not found:
+        raise FileNotFoundError(f"No DICOM series found below '{dicom_root}'.")
+    return results
+
+
+def _dicom_uid() -> str:
+    """A unique DICOM UID under the UUID root ``2.25`` (at most 44 characters)."""
+    return f"2.25.{uuid.uuid4().int}"
 
 
 @_preserve_locale()
@@ -733,10 +875,11 @@ def nifti_to_dicom(nii_path: str, output_path: str, series_description: str = "n
     """
     Convert a NIfTI volume into a DICOM series (one ``.dcm`` file per slice).
 
-    Geometry (spacing, origin, orientation) is preserved and float data is cast
-    to ``int16`` (standard for CT/MR storage). Slices share a generated
-    SeriesInstanceUID and carry per-slice position/instance tags so viewers load
-    them as one volume.
+    Geometry (spacing, origin, orientation) is preserved. Integer-valued data that
+    fits ``int16``/``uint16`` is stored exactly. Anything else is scaled to ``int16``
+    with RescaleSlope/RescaleIntercept, so values are recovered within one slope
+    step. Each call creates new Study, Series and FrameOfReference UIDs shared by
+    all slices, plus a unique SOPInstanceUID per slice.
 
     Writes ``<PREFIX>/0000.dcm ...`` under ``output_path``.
 
@@ -756,24 +899,49 @@ def nifti_to_dicom(nii_path: str, output_path: str, series_description: str = "n
     validate_nifti_path(nii_path)
 
     image = sitk.ReadImage(nii_path)
+    rescale_tags = {}
     if image.GetPixelID() not in (sitk.sitkInt16, sitk.sitkUInt16):
-        image = sitk.Cast(image, sitk.sitkInt16)
+        data = sitk.GetArrayViewFromImage(image)
+        low, high = float(data.min()), float(data.max())
+        integral = bool(np.all(data == np.round(data)))
+        if integral and -32768 <= low and high <= 32767:
+            image = sitk.Cast(image, sitk.sitkInt16)
+        elif integral and 0 <= low and high <= 65535:
+            image = sitk.Cast(image, sitk.sitkUInt16)
+        else:
+            # ITK computes the stored int16 values from the float buffer and these tags.
+            # GDCM needs an integer intercept; 32000 (not 32767) leaves rounding headroom.
+            intercept = round((low + high) / 2)
+            slope = max(high - intercept, intercept - low) / 32000 or 1.0
+            image = sitk.Cast(image, sitk.sitkFloat64)
+            rescale_tags = {
+                "0028|0100": "16",  # BitsAllocated
+                "0028|0101": "16",  # BitsStored
+                "0028|0102": "15",  # HighBit
+                "0028|0103": "1",  # PixelRepresentation (signed)
+                "0028|1052": str(intercept),  # RescaleIntercept
+                "0028|1053": f"{slope:.9g}",  # RescaleSlope
+            }
 
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     series_dir = os.path.join(output_path, prefix)
     ensure_dir(series_dir)
 
-    # Shared UID root + tags applied to every slice.
+    # Tags shared by every slice.
     now = time.strftime("%Y%m%d")
     time_str = time.strftime("%H%M%S")
-    series_uid = "1.2.826.0.1.3680043.2.1125." + time_str + ".1." + str(int(time.time()))
     direction = image.GetDirection()
     shared_tags = {
         "0008|0060": "OT",  # Modality (Other)
         "0008|0020": now,  # StudyDate
         "0008|0030": time_str,  # StudyTime
         "0008|103e": series_description,  # SeriesDescription
-        "0020|000e": series_uid,  # SeriesInstanceUID
+        "0020|000d": _dicom_uid(),  # StudyInstanceUID
+        "0020|000e": _dicom_uid(),  # SeriesInstanceUID
+        "0020|0052": _dicom_uid(),  # FrameOfReferenceUID
+        "0018|0050": f"{image.GetSpacing()[2]:.9g}",  # SliceThickness
+        "0018|0088": f"{image.GetSpacing()[2]:.9g}",  # SpacingBetweenSlices
+        **rescale_tags,
         "0020|0037": "\\".join(str(direction[i]) for i in (0, 3, 6, 1, 4, 7)),  # Orientation
     }
 
@@ -782,13 +950,13 @@ def nifti_to_dicom(nii_path: str, output_path: str, series_description: str = "n
 
     depth = image.GetDepth()
     for z in range(depth):
-        slice_img = image[:, :, z]
+        slice_img = image[:, :, z : z + 1]  # depth-1 3D: a 2D slice makes GDCM write slice spacing 1
         for tag, value in shared_tags.items():
             slice_img.SetMetaData(tag, value)
         position = image.TransformIndexToPhysicalPoint((0, 0, z))
         slice_img.SetMetaData("0020|0032", "\\".join(str(p) for p in position))  # ImagePosition
         slice_img.SetMetaData("0020|0013", str(z + 1))  # InstanceNumber
-        slice_img.SetMetaData("0008|0018", series_uid + "." + str(z + 1))  # SOPInstanceUID
+        slice_img.SetMetaData("0008|0018", _dicom_uid())  # SOPInstanceUID
         writer.SetFileName(os.path.join(series_dir, f"{z:04d}.dcm"))
         writer.Execute(slice_img)
 

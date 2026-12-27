@@ -14,9 +14,9 @@ mip(
     nii_path: str,
     output_path: str,
     window_size: int = 10,
-    view: str = "axial",
+    view: str = 'axial',
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
@@ -35,13 +35,15 @@ The technique is particularly valuable for:
 - Preprocessing for vessel detection and segmentation
 - Reducing noise while preserving peak intensities
 
-<br> <img src="../images/mip.png" width="100%"> <br>
+<br> <img src="../../images/mip.png" width="100%"> <br>
+
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
 
 ## Parameters
 
 | Name          | Type   | Default    | Description                                                                                          |
 |---------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`  | *required* | Path to the input medical volume in `.nii.gz` format.                                               |
+| `nii_path`    | `str`  | *required* | Path to the input medical volume in `.nii.gz` or `.nii` format.                                               |
 | `output_path` | `str`  | *required* | Directory where the MIP volume will be saved. Created automatically if it doesn't exist.            |
 | `window_size` | `int`  | `10`       | Number of slices on each side of current position for projection. Effective window: `2×size+1`.     |
 | `view`        | `str`  | `"axial"`  | Anatomical plane for projection: `"axial"`, `"coronal"`, or `"sagittal"`.                          |
@@ -49,7 +51,7 @@ The technique is particularly valuable for:
 
 ## Returns
 
-`None` – The function saves the MIP volume to disk.
+`str` – Path to the saved MIP file.
 
 ## Output File
 
@@ -114,13 +116,13 @@ The `view` parameter determines the projection axis:
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                     |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | Input is not a 3D volume                                          |
 | `ValueError`         | Invalid `view` parameter                                          |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
 - **Edge Handling**: Windows are clipped at volume boundaries
 - **Output Directory**: Automatically created if it doesn't exist
@@ -142,6 +144,16 @@ mip(
     view="axial"
 )
 # Output: enhanced/vessel_scan_mip_axial.nii.gz
+```
+
+![A single slice compared with maximum intensity projections](../../images/ops/mip.png)
+
+*Vessels seen as dots in one slice become a connected tree.*
+
+Command line:
+
+```bash
+nii mip scan.nii.gz out/ --view axial --window 10
 ```
 
 ### With Debug Information

@@ -27,7 +27,8 @@ singular affine, anisotropic spacing, disagreeing sform/qform).
 
 | Group | Check name | Status on failure | What it catches |
 |-------|------------|-------------------|-----------------|
-| File | `readable` | error | Corrupt/unreadable file. |
+| File | `readable` | error | Corrupt/unreadable header. |
+| File | `readable_data` | error | Header loads but voxel data cannot be read (truncated file). |
 | File | `extension` | warning | Content without a `.nii`/`.nii.gz` extension. |
 | File | `dimensionality` | warning (4D) / error (other) | 4D timeseries or unexpected ndim; 3D is `ok`. |
 | Geometry | `affine_finite` | error | Missing affine or NaN/inf in it. |
@@ -63,7 +64,10 @@ carries `shape`, `ndim`, `dtype`, `orientation`, `spacing`, `intensity` and
 | `FileNotFoundError` | File does not exist. |
 | `ValueError` | File is not a valid `.nii`/`.nii.gz`. |
 
-(An unreadable-but-present file is reported as a `readable` **error**, not raised.)
+(A corrupt or truncated file is reported as a `readable` or `readable_data` **error**, not raised.)
+
+![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+*Green border: all checks passed. Orange border: an error; the text under each image says why.*
 
 ## Examples
 

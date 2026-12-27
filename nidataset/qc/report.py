@@ -10,6 +10,7 @@ power both the Python API and the ``niqc`` CLI.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -28,7 +29,7 @@ def worst_status(statuses: list[str]) -> str:
 
 
 def _to_jsonable(value: Any) -> Any:
-    """Coerce numpy scalars/arrays and tuples into JSON-friendly Python types."""
+    """Coerce numpy scalars/arrays and tuples into JSON-friendly Python types; NaN/inf become ``None``."""
     # Imported lazily so report.py has no hard numpy dependency at import time.
     try:
         import numpy as np
@@ -37,9 +38,11 @@ def _to_jsonable(value: Any) -> Any:
 
     if np is not None:
         if isinstance(value, np.generic):
-            return value.item()
-        if isinstance(value, np.ndarray):
-            return value.tolist()
+            value = value.item()
+        elif isinstance(value, np.ndarray):
+            value = value.tolist()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if isinstance(value, dict):
         return {k: _to_jsonable(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -170,10 +173,10 @@ def to_json(report: Any, path: str | None = None, indent: int = 2) -> str:
     :param path:   If given, also write the JSON to this file.
     :param indent: JSON indentation.
 
-    :returns: The JSON string.
+    :returns: The JSON string (strictly valid: NaN/inf are written as ``null``).
     """
     data = report.to_dict() if hasattr(report, "to_dict") else report
-    text = json.dumps(data, indent=indent, ensure_ascii=False)
+    text = json.dumps(_to_jsonable(data), indent=indent, ensure_ascii=False, allow_nan=False)
     if path is not None:
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)

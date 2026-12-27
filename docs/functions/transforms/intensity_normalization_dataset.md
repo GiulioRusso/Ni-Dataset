@@ -13,16 +13,18 @@ Apply intensity normalization to all NIfTI files in a folder.
 intensity_normalization_dataset(
     nii_folder: str,
     output_path: str,
-    method: str = "zscore",
-    percentile_range: Tuple[float, float] = (1.0, 99.0),
+    method: str = 'zscore',
+    percentile_range: tuple[float, float] = (1.0, 99.0),
     reference_path: Optional[str] = None,
     debug: bool = False
-) -> List[str]
+) -> list[str]
 ```
 
 ## Overview
 
 This function batch-processes all NIfTI files in a directory by applying the same intensity normalization method to each using `intensity_normalization`. It is designed for standardizing an entire dataset in a single call.
+
+Floating point results are stored as float32.
 
 ## Parameters
 
@@ -43,7 +45,7 @@ This function batch-processes all NIfTI files in a directory by applying the sam
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -65,6 +67,16 @@ paths = intensity_normalization_dataset(
     method="minmax"
 )
 print(f"Normalized {len(paths)} files")
+```
+
+![Histograms before and after normalization](../../images/ops/intensity_normalization.png)
+
+*The same operation is applied to every file in the folder. The shape stays, only the value axis changes.*
+
+Command line:
+
+```bash
+nii normalize scans/ out/ --method zscore
 ```
 
 ### Histogram Harmonization

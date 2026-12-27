@@ -45,6 +45,18 @@ case01/ct.nii.gz,case01/brain.nii.gz,case01/lesion.nii.gz
 case02/ct.nii.gz,case02/brain.nii.gz,case02/lesion.nii.gz
 ```
 
+Relative paths in the CSV are tried from the current directory first, then from the
+folder of the CSV file.
+
+## Bad items do not stop the run
+
+A missing or corrupt file, or a row with too few columns, becomes an `error` report for
+that item (`readable`, `readable_data`, `readable_image`, `readable_mask`,
+`readable_annotation` or `manifest_row`). The other items are still checked.
+
+![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+*Green border: all checks passed. Orange border: an error; the text under each image says why.*
+
 ## Parameters
 
 | Name | Type | Default | Description |

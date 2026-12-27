@@ -24,7 +24,7 @@ from .._helpers import is_nifti, list_nifti_files, logger
 from .checks import check_volume
 from .config import QCConfig
 from .pairs import check_pair, check_triple
-from .report import DatasetReport, Report
+from .report import ERROR, DatasetReport, Report
 
 # CSV column names recognised for pair/triple manifests (case-insensitive).
 _IMAGE_COLS = ("image", "img", "ct", "cta", "volume")
@@ -41,8 +41,23 @@ def _pick(header: list[str], candidates: tuple[str, ...]) -> int | None:
     return None
 
 
+def _guarded(check: Callable[[], Report], target: str, kind: str, meta: dict) -> Report:
+    """Run *check*; turn any exception into an error report so one bad item never stops the run."""
+    try:
+        return check()
+    except Exception as exc:
+        report = Report(target=target, kind=kind, meta=meta)
+        report.add("readable", ERROR, f"Check failed: {exc}", str(exc))
+        return report
+
+
 def _scan_csv(csv_path: str, config: QCConfig) -> list[Callable[[], Report]]:
-    """Build per-row check thunks from a CSV manifest of pairs/triples."""
+    """
+    Build per-row check thunks from a CSV manifest of pairs/triples.
+
+    Relative paths are used as given if they exist from the current directory,
+    otherwise looked up next to the CSV file.
+    """
     with open(csv_path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     if not rows:
@@ -63,24 +78,35 @@ def _scan_csv(csv_path: str, config: QCConfig) -> list[Callable[[], Report]]:
         i_ann = 2 if len(header) > 2 else None
         data_rows = rows
 
+    csv_dir = os.path.dirname(os.path.abspath(csv_path))
+
+    def resolve(cell: str) -> str:
+        path = cell.strip()
+        beside = os.path.join(csv_dir, path)
+        return beside if path and not os.path.exists(path) and os.path.exists(beside) else path
+
     thunks: list[Callable[[], Report]] = []
-    for row in data_rows:
+    for number, row in enumerate(data_rows, 2 if has_header else 1):
         if not row or all(not cell.strip() for cell in row):
             continue
-        img = row[i_img].strip()
-        mask = row[i_mask].strip()
-        ann = row[i_ann].strip() if (i_ann is not None and i_ann < len(row) and row[i_ann].strip()) else None
-        if ann:
-            thunks.append(lambda img=img, mask=mask, ann=ann: check_triple(img, mask, ann, config))
-        else:
-            thunks.append(lambda img=img, mask=mask: check_pair(img, mask, config))
+        if len(row) <= max(i_img, i_mask):
+            report = Report(target=f"{csv_path} row {number}", kind="pair")
+            report.add("manifest_row", ERROR, f"Row {number} has too few columns: {row}.", row)
+            thunks.append(lambda report=report: report)
+            continue
+        paths = {"image": resolve(row[i_img]), "mask": resolve(row[i_mask])}
+        if i_ann is not None and i_ann < len(row) and row[i_ann].strip():
+            paths["annotation"] = resolve(row[i_ann])
+        kind, check = ("triple", check_triple) if "annotation" in paths else ("pair", check_pair)
+        target = " | ".join(paths.values())
+        thunks.append(partial(_guarded, partial(check, *paths.values(), config), target, kind, paths))
     return thunks
 
 
 def _scan_folder(folder: str, config: QCConfig) -> list[Callable[[], Report]]:
     """Build per-file ``check_volume`` thunks for every NIfTI in *folder* (sorted)."""
-    files = list_nifti_files(folder)
-    return [partial(check_volume, os.path.join(folder, f), config) for f in files]
+    paths = [os.path.join(folder, f) for f in list_nifti_files(folder)]
+    return [partial(_guarded, partial(check_volume, p, config), p, "volume", {}) for p in paths]
 
 
 def _distributions(items: list[Report]) -> dict:
@@ -127,7 +153,10 @@ def check_dataset(path: str, config: QCConfig | None = None, max_workers: int | 
 
     *path* is auto-detected: a folder of NIfTI files runs :func:`check_volume` on
     each; a ``.csv`` manifest runs :func:`check_pair` / :func:`check_triple` per
-    row (columns ``image,mask[,annotation]``, with or without a header).
+    row (columns ``image,mask[,annotation]``, with or without a header). Relative
+    CSV paths are tried from the current directory, then from the CSV's folder.
+    An item that cannot be checked (missing or corrupt file, short row) becomes an
+    ``error`` report; the other items are still checked.
 
     :param path:        Folder or ``.csv`` manifest.
     :param config:      Thresholds; defaults to :class:`QCConfig`.

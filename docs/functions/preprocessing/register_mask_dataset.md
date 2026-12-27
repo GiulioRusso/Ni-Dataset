@@ -16,9 +16,9 @@ register_mask_dataset(
     registered_folder: str,
     output_path: str,
     is_binary: bool = True,
-    saving_mode: str = "case",
+    saving_mode: str = 'case',
     debug: bool = False
-) -> None
+) -> list
 ```
 
 ## Overview
@@ -121,7 +121,7 @@ output_path/
 
 ## Returns
 
-`None` — The function saves all transformed masks to disk.
+`list` – Paths of the saved masks.
 
 ## Output Files
 
@@ -170,7 +170,7 @@ When using `register_mask_dataset`, the function will:
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | `mask_folder` does not exist or contains no `.nii.gz` files       |
+| `FileNotFoundError`  | `mask_folder` does not exist or contains no `.nii.gz` or `.nii` files       |
 | `ValueError`         | `saving_mode` is not `"case"` or `"folder"`                       |
 
 ## Usage Notes
@@ -214,6 +214,10 @@ register_mask_dataset(
     debug=True
 )
 ```
+
+![A mask moved with the registration transform](../../images/ops/register_mask.png)
+
+*The same operation is applied to every file in the folder. Without the transform the mask does not fit the registered image.*
 
 ### Basic Usage - Folder Mode
 Process masks after folder-mode registration:
@@ -825,4 +829,5 @@ print(df.to_string(index=False))
 
 # Save to CSV
 df.to_csv("lesion_statistics.csv", index=False)
-print("\nStatistics saved to lesion_statistics.
+print("\nStatistics saved to lesion_statistics.csv")
+```

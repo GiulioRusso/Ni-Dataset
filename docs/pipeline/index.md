@@ -7,8 +7,8 @@ nav_order: 6
 
 <img src="../images/pipeline.png" width="100%">
 
-Chain nidataset operations — QC, slice extraction, skull stripping, registration,
-MIP, resampling — in **one config file** and run them with a single command.
+Chain nidataset operations — DICOM conversion, QC, reorientation, resampling, masks,
+intensities, slices, registration — in **one config file** and run them with a single command.
 Every run is validated up front and leaves a `run_manifest.json` behind, so you
 know exactly which version, settings and outputs produced a dataset.
 
@@ -23,7 +23,73 @@ import nidataset as nid
 manifest = nid.run_pipeline("pipeline.yaml")
 ```
 
-## Try it in 10 seconds
+![nii run: four chained steps with their outputs and the run manifest](../images/ops/pipeline_steps.png)
+*`nii run`: each step reads the output of an earlier one, and the manifest records them all.*
+
+## Worked example: from DICOM to model-ready volumes
+
+`dicom/` holds one sub-folder of `.dcm` files per case. Save as `pipeline.yaml` next to it.
+
+```yaml
+dataset:
+  dicom: dicom
+output: output
+
+steps:
+  - op: from_dicom
+    dicom_folder: "{dicom}"
+
+  - op: reorient
+    nii_folder: "{output}/from_dicom"
+    orientation: RAS
+
+  - op: resample_spacing
+    nii_folder: "{output}/reorient"
+    spacing: 1.0
+
+  - op: brain_mask
+    nii_folder: "{output}/resample_spacing"
+    threshold: [0, 100]
+
+  - op: apply_mask
+    nii_folder: "{output}/resample_spacing"
+    mask_folder: "{output}/brain_mask"
+    outside_value: -1000
+
+  - op: window
+    nii_folder: "{output}/apply_mask"
+    preset: brain
+```
+
+```bash
+nii run pipeline.yaml
+```
+
+For one case folder `dicom/scan/` this writes:
+
+```text
+output/from_dicom/scan.nii.gz
+output/reorient/scan_RAS.nii.gz
+output/resample_spacing/scan_RAS_resampled_spacing.nii.gz
+output/brain_mask/scan_RAS_resampled_spacing_mask.nii.gz
+output/apply_mask/scan_RAS_resampled_spacing_masked.nii.gz
+output/window/scan_RAS_resampled_spacing_masked_windowed_brain.nii.gz
+output/run_manifest.json
+```
+
+Starting from raw NIfTI scans? Drop `from_dicom`, add `scans: scans` under `dataset`,
+and set `nii_folder: "{scans}"` in `reorient`. The threshold brain mask is simple:
+check the masks, or use `skull_strip` (FSL) for CTA.
+
+| Reorient | Resample |
+|---|---|
+| ![reorient to RAS](../images/ops/reorient.png) | ![resample to a voxel spacing](../images/ops/resample_to_spacing.png) |
+
+| Brain mask | Apply mask | Window |
+|---|---|---|
+| ![brain mask](../images/ops/generate_brain_mask.png) | ![apply mask](../images/ops/apply_mask.png) | ![CT window](../images/ops/windowing.png) |
+
+## Try the repository example
 
 The repository ships a complete example on synthetic data (two tiny "heads" with
 a lesion, plus a template), so nothing real is needed:
@@ -94,17 +160,31 @@ reference for its options.
 
 | `op` | Function | Notes |
 |------|----------|-------|
-| `qc_dataset` | [`qc.check_dataset`](../qc/check_dataset.md) | `dataset_path` (folder or CSV), optional `config_path`. Writes `qc_dataset.json`. |
-| `qc_volume` | [`qc.check_volume`](../qc/check_volume.md) | `nii_path`, optional `config_path`. Writes `<case>_qc.json`. |
-| `extract_slices` | [`extract_slices_dataset`](../functions/slices/extract_slices_dataset.md) | |
-| `extract_annotations` | [`extract_annotations_dataset`](../functions/slices/extract_annotations_dataset.md) | |
-| `draw_annotations` | [`draw_2D_annotations`](../functions/draw/draw_2D_annotations.md) | Single image + CSV; use `{view}` to draw one per view. |
-| `skull_strip` | [`skull_CTA_dataset`](../functions/preprocessing/skull_CTA_dataset.md) | Needs FSL (`bet`, `fslmaths`) on `PATH`. |
-| `register` | [`register_CTA_dataset`](../functions/preprocessing/register_CTA_dataset.md) | Expects masks named `<case>_mask.nii.gz`. |
-| `register_mask` | [`register_mask_dataset`](../functions/preprocessing/register_mask_dataset.md) | |
-| `register_annotation` | [`register_annotation_dataset`](../functions/preprocessing/register_annotation_dataset.md) | Expects annotations named `<case>_bbox.nii.gz`. |
-| `mip` | [`mip_dataset`](../functions/preprocessing/mip_dataset.md) | |
-| `resample` | [`resampling_dataset`](../functions/preprocessing/resampling_dataset.md) | |
+| `from_dicom` | [`dicom_to_nifti_dataset`](../nii/dicom_to_nifti_dataset.md) | `dicom_folder`; converts every series below it |
+| `qc_dataset` | [`qc.check_dataset`](../qc/check_dataset.md) | `dataset_path` (folder or CSV), optional `config_path`. Writes `qc_dataset.json` |
+| `qc_volume` | [`qc.check_volume`](../qc/check_volume.md) | `nii_path`, optional `config_path`. Writes `<case>_qc.json` |
+| `stats` | [`compute_volume_statistics_dataset`](../functions/analysis/compute_volume_statistics_dataset.md) | Writes a CSV; optional `mask_folder` |
+| `reorient` | [`reorient_dataset`](../nii/reorient_dataset.md) |  |
+| `resample` | [`resampling_dataset`](../functions/preprocessing/resampling_dataset.md) | Target voxel count, `desired_volume` |
+| `resample_spacing` | [`resample_to_spacing_dataset`](../functions/preprocessing/resample_to_spacing_dataset.md) | Target voxel size, `spacing` |
+| `resample_to_reference` | [`resample_to_reference_dataset`](../functions/transforms/resample_to_reference_dataset.md) | `reference_path` |
+| `crop_pad` | [`crop_and_pad_dataset`](../functions/volume/crop_and_pad_dataset.md) | `target_shape` |
+| `crop_content` | [`crop_to_content_dataset`](../nii/crop_to_content_dataset.md) |  |
+| `window` | [`windowing_dataset`](../functions/transforms/windowing_dataset.md) | `preset`, or `window_center` and `window_width` |
+| `normalize` | [`intensity_normalization_dataset`](../functions/transforms/intensity_normalization_dataset.md) |  |
+| `rescale` | [`rescale_intensity_dataset`](../nii/rescale_intensity_dataset.md) |  |
+| `brain_mask` | [`generate_brain_mask_dataset`](../functions/volume/generate_brain_mask_dataset.md) |  |
+| `apply_mask` | [`apply_mask_dataset`](../functions/volume/apply_mask_dataset.md) | `mask_folder` |
+| `remap_labels` | [`remap_labels_dataset`](../functions/volume/remap_labels_dataset.md) | `mapping`, `binarize` |
+| `bounding_boxes` | [`extract_bounding_boxes_dataset`](../functions/volume/extract_bounding_boxes_dataset.md) | `mask_folder` |
+| `extract_slices` | [`extract_slices_dataset`](../functions/slices/extract_slices_dataset.md) |  |
+| `extract_annotations` | [`extract_annotations_dataset`](../functions/slices/extract_annotations_dataset.md) |  |
+| `draw_annotations` | [`draw_2D_annotations`](../functions/draw/draw_2D_annotations.md) | Single image and CSV; use `{view}` to draw one per view |
+| `mip` | [`mip_dataset`](../functions/preprocessing/mip_dataset.md) |  |
+| `skull_strip` | [`skull_CTA_dataset`](../functions/preprocessing/skull_CTA_dataset.md) | Needs FSL (`bet`, `fslmaths`) on `PATH` |
+| `register` | [`register_CTA_dataset`](../functions/preprocessing/register_CTA_dataset.md) | Masks named `<case>_mask.nii.gz` |
+| `register_mask` | [`register_mask_dataset`](../functions/preprocessing/register_mask_dataset.md) |  |
+| `register_annotation` | [`register_annotation_dataset`](../functions/preprocessing/register_annotation_dataset.md) | Annotations named `<case>_bbox.nii.gz` |
 
 The list is also available in Python as `nid.pipeline.OPS`.
 
@@ -140,7 +220,8 @@ disk.
 
 ## Run manifest
 
-Each run writes `<output>/run_manifest.json`:
+Each run writes `<output>/run_manifest.json`. It is written before the first step and
+after every step (`status: running`), so an interrupted run leaves a trace.
 
 ```json
 {
@@ -165,8 +246,13 @@ Each run writes `<output>/run_manifest.json`:
 }
 ```
 
-If a step fails, it is recorded with `"status": "failed"` and the `error`, the
-manifest is written, and the run stops (`nii run` exits with code `2`).
+A step fails when it raises an error, or when it produces no outputs (every input
+failed or was skipped). The step is recorded with `"status": "failed"`, the run stops
+and `nii run` exits with code `2`:
+
+```text
+error: step 'apply_mask' (apply_mask) produced no outputs; see warnings above
+```
 `n_files` counts the files in the step's output folder after the call (steps with
 `views` share a folder, so the count accumulates).
 

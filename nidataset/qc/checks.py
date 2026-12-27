@@ -19,6 +19,7 @@ axis points to (e.g. ``('R', 'A', 'S')``). SimpleITK uses the reversed axis orde
 from __future__ import annotations
 
 import os
+import zlib
 
 import nibabel as nib
 import numpy as np
@@ -30,6 +31,9 @@ from .report import ERROR, OK, WARNING, Report
 # dtypes that several NIfTI readers handle poorly (the NIfTI-1 spec has no
 # official 64-bit integer datatype; many tools truncate or refuse them).
 _PROBLEM_INT_DTYPES = ("int64", "uint64")
+
+# What a truncated / corrupt file raises when its voxel data is read (the header may load fine).
+_DATA_ERRORS = (EOFError, OSError, ValueError, zlib.error)
 
 
 def _direction(affine: np.ndarray) -> np.ndarray:
@@ -68,7 +72,8 @@ def _check_geometry(img: nib.Nifti1Image, config: QCConfig, report: Report) -> N
         report.add("affine_nonsingular", OK, f"Affine is non-singular (det={det:.3e}).", det)
 
     # --- orientation -------------------------------------------------------
-    axcodes = "".join(nib.aff2axcodes(affine))
+    # A singular affine yields None for the collapsed axis; shown as "?".
+    axcodes = "".join(c or "?" for c in nib.aff2axcodes(affine))
     report.meta["orientation"] = axcodes
     if config.expected_orientation is None:
         report.add("orientation", OK, f"Orientation is {axcodes} (no expectation set).", axcodes)
@@ -272,7 +277,10 @@ def check_volume(nii_path: str, config: QCConfig | None = None) -> Report:
 
     :returns: A :class:`Report` (``kind="volume"``). ``report.status`` is the
         worst of all checks; ``report.meta`` carries shape, dtype, orientation,
-        spacing and intensity context.
+        spacing and intensity context. A file whose header or voxel data cannot
+        be read gives an ``error`` result (``readable`` / ``readable_data``).
+
+    :raises FileNotFoundError: If *nii_path* does not exist.
 
     Example
     -------
@@ -293,7 +301,10 @@ def check_volume(nii_path: str, config: QCConfig | None = None) -> Report:
 
     _check_file(nii_path, img, report)
     _check_geometry(img, config, report)
-    _check_data(img, config, report)
+    try:
+        _check_data(img, config, report)
+    except _DATA_ERRORS as exc:
+        report.add("readable_data", ERROR, f"Failed to read voxel data: {exc}", str(exc))
 
     logger.debug("check_volume(%s) -> %s", nii_path, report.status)
     return report

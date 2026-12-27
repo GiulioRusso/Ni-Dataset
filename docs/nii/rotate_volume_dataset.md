@@ -1,7 +1,7 @@
 ---
 title: rotate_volume_dataset
 parent: Quick Operations (nii)
-nav_order: 2
+nav_order: 3
 ---
 
 # `rotate_volume_dataset`
@@ -42,7 +42,7 @@ that fail to process are skipped with a warning.
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -62,3 +62,6 @@ paths = rotate_volume_dataset(
 )
 print(f"Rotated {len(paths)} volumes")
 ```
+
+![Axial slice before and after a 90 degree rotation](../images/ops/rotate_volume.png)
+*Every file in the folder gets the same rotation.*

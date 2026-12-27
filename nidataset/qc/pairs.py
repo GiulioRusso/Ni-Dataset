@@ -23,10 +23,28 @@ from .checks import _spatial_shape
 from .config import QCConfig
 from .report import ERROR, OK, WARNING, Report
 
+_Volume = tuple[nib.Nifti1Image, np.ndarray]
 
-def _load(path: str) -> nib.Nifti1Image:
-    validate_nifti_path(path)
-    return nib.load(path)
+
+def _load(paths: dict[str, str], report: Report) -> dict[str, _Volume] | None:
+    """
+    Load header and voxel data of each volume in *paths* (role -> path).
+
+    Unreadable or corrupt files are added to *report* as ``readable_<role>`` errors
+    and ``None`` is returned. Missing files and wrong extensions still raise.
+    """
+    for path in paths.values():
+        validate_nifti_path(path)
+    out = {}
+    for name, path in paths.items():
+        try:
+            img = nib.load(path)
+            # The image is read only to prove it is intact, so keep its native dtype.
+            data = np.asarray(img.dataobj) if name == "image" else img.get_fdata(dtype=np.float64)
+            out[name] = (img, data)
+        except Exception as exc:  # corrupt header (ImageFileError, ...) or truncated data
+            report.add(f"readable_{name}", ERROR, f"Failed to read {name} '{path}': {exc}", str(exc))
+    return out if len(out) == len(paths) else None
 
 
 def _check_geom_match(
@@ -160,7 +178,10 @@ def check_pair(image_path: str, mask_path: str, config: QCConfig | None = None) 
     :param mask_path:  Path to the mask NIfTI.
     :param config:     Thresholds; defaults to :class:`QCConfig`.
 
-    :returns: A :class:`Report` (``kind="pair"``).
+    :returns: A :class:`Report` (``kind="pair"``). Unreadable or corrupt files give
+        ``readable_<role>`` errors instead of the coherence checks.
+
+    :raises FileNotFoundError: If a path does not exist.
 
     Example
     -------
@@ -171,13 +192,15 @@ def check_pair(image_path: str, mask_path: str, config: QCConfig | None = None) 
     config = config or QCConfig()
     report = Report(target=f"{image_path} | {mask_path}", kind="pair")
 
-    img = _load(image_path)
-    mask = _load(mask_path)
     report.meta["image"] = image_path
     report.meta["mask"] = mask_path
+    loaded = _load({"image": image_path, "mask": mask_path}, report)
+    if loaded is None:
+        return report
+    img = loaded["image"][0]
+    mask, mask_data = loaded["mask"]
 
     _check_geom_match("image", img, "mask", mask, config, report)
-    mask_data = np.asarray(mask.get_fdata(dtype=np.float64))
     _check_labels("mask", mask_data, config, report)
     _check_nonempty("mask", mask_data > 0, report)
 
@@ -199,7 +222,10 @@ def check_triple(image_path: str, mask_path: str, annotation_path: str, config: 
     :param annotation_path: Path to the annotation NIfTI.
     :param config:          Thresholds; defaults to :class:`QCConfig`.
 
-    :returns: A :class:`Report` (``kind="triple"``).
+    :returns: A :class:`Report` (``kind="triple"``). Unreadable or corrupt files give
+        ``readable_<role>`` errors instead of the coherence checks.
+
+    :raises FileNotFoundError: If a path does not exist.
 
     Example
     -------
@@ -210,19 +236,20 @@ def check_triple(image_path: str, mask_path: str, annotation_path: str, config: 
     config = config or QCConfig()
     report = Report(target=f"{image_path} | {mask_path} | {annotation_path}", kind="triple")
 
-    img = _load(image_path)
-    mask = _load(mask_path)
-    ann = _load(annotation_path)
     report.meta["image"] = image_path
     report.meta["mask"] = mask_path
     report.meta["annotation"] = annotation_path
+    loaded = _load({"image": image_path, "mask": mask_path, "annotation": annotation_path}, report)
+    if loaded is None:
+        return report
+    img = loaded["image"][0]
+    mask, mask_data = loaded["mask"]
+    ann, ann_data = loaded["annotation"]
 
     # image <-> mask, image <-> annotation geometry
     _check_geom_match("image", img, "mask", mask, config, report)
     _check_geom_match("image", img, "annotation", ann, config, report)
 
-    mask_data = np.asarray(mask.get_fdata(dtype=np.float64))
-    ann_data = np.asarray(ann.get_fdata(dtype=np.float64))
     mask_fg = mask_data > 0
     ann_fg = ann_data > 0
 

@@ -13,12 +13,12 @@ Batch process segmentation masks to extract 3D bounding boxes around connected c
 extract_bounding_boxes_dataset(
     mask_folder: str,
     output_path: str,
-    voxel_size: tuple = (3.0, 3.0, 3.0),
+    voxel_size: Optional[tuple] = None,
     volume_threshold: float = 1000.0,
     mask_value: int = 1,
     save_stats: bool = True,
     debug: bool = False
-) -> None
+) -> list
 ```
 
 ## Overview
@@ -37,9 +37,9 @@ Each processed mask generates a new NIfTI file containing only the bounding boxe
 
 | Name               | Type    | Default           | Description                                                                                          |
 |--------------------|---------|-------------------|------------------------------------------------------------------------------------------------------|
-| `mask_folder`      | `str`   | *required*        | Path to the directory containing segmentation masks in `.nii.gz` format.                            |
+| `mask_folder`      | `str`   | *required*        | Path to the directory containing segmentation masks in `.nii.gz` or `.nii` format.                            |
 | `output_path`      | `str`   | *required*        | Directory where bounding box masks and optional statistics will be saved.                           |
-| `voxel_size`       | `tuple` | `(3.0, 3.0, 3.0)` | Physical voxel dimensions in millimeters as `(x, y, z)` for volume calculations.                   |
+| `voxel_size`       | `tuple` | `None`            | Voxel size in mm used for volumes. `None` uses the spacing in the mask header. |
 | `volume_threshold` | `float` | `1000.0`          | Minimum component volume in mm³ required to generate a bounding box.                                |
 | `mask_value`       | `int`   | `1`               | Integer value in the mask representing the target region to analyze.                                |
 | `save_stats`       | `bool`  | `True`            | If `True`, saves a CSV file with bounding box counts per file.                                      |
@@ -47,7 +47,7 @@ Each processed mask generates a new NIfTI file containing only the bounding boxe
 
 ## Returns
 
-`None` – The function saves NIfTI files and optional statistics to disk.
+`list` – Paths of the saved bounding box masks.
 
 ## Output Files
 
@@ -96,11 +96,11 @@ The function identifies each disconnected region with the specified `mask_value`
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `mask_folder` does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError`  | The `mask_folder` does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **3D Volumes Required**: Input masks must be 3D NIfTI images
 - **Progress Display**: Shows progress bar during processing
 - **Error Handling**: Files that fail to process are skipped with error messages
@@ -118,13 +118,22 @@ from nidataset.volume import extract_bounding_boxes_dataset
 extract_bounding_boxes_dataset(
     mask_folder="dataset/segmentations/",
     output_path="dataset/bounding_boxes/",
-    voxel_size=(3.0, 3.0, 3.0),
     volume_threshold=1000.0,
     mask_value=1,
     save_stats=True
 )
 # Creates: dataset/bounding_boxes/<mask>_bounding_boxes.nii.gz for each mask
 # Creates: dataset/bounding_boxes/bounding_boxes_stats.csv
+```
+
+![Lesion mask turned into bounding boxes](../../images/ops/extract_bounding_boxes.png)
+
+*The same operation is applied to every file in the folder. The lesion below the volume threshold gets no box.*
+
+Command line:
+
+```bash
+nii bbox masks/ out/ --min-volume 1000
 ```
 
 ### High-Resolution Scans

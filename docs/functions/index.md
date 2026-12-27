@@ -13,12 +13,12 @@ is a subsection with one page per function.
 |--------|--------------|--------|
 | [Analysis](analysis/) | `analysis` | Volume comparison, statistics, dataset splitting. |
 | [Draw](draw/) | `draw` | 2D/3D box and annotation drawing, coordinate mapping. |
-| [Preprocessing](preprocessing/) | `preprocessing` | Skull stripping, MIP, resampling, registration. |
+| [Preprocessing](preprocessing/) | `preprocessing` | Skull stripping, MIP, resampling (size or spacing), registration. |
 | [Slices](slices/) | `slices` | 2D slice and annotation extraction. |
 | [Transforms](transforms/) | `transforms` | Intensity normalization, windowing, resampling, NumPy conversion. |
-| [Utility](utility/) | `utility` | Dataset image / annotation inspection. |
+| [Utility](utility/) | `utility` | Image / annotation inspection, single-file `volume_info`. |
 | [Visualization](visualization/) | `visualization` | Mask overlays and slice montages. |
-| [Volume](volume/) | `volume` | View swapping, bounding boxes, brain masks, crop/pad, heatmaps. |
+| [Volume](volume/) | `volume` | View swapping, bounding boxes, brain masks, crop/pad, heatmaps, masking, label remapping. |
 
 Related sections: [Quality Control (`niqc`)](../qc/) validates datasets;
 [Quick Operations (`nii`)](../nii/) applies fast geometric / conversion edits from

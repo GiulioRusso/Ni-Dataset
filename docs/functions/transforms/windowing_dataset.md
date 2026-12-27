@@ -18,12 +18,14 @@ windowing_dataset(
     preset: Optional[str] = None,
     normalize: bool = True,
     debug: bool = False
-) -> List[str]
+) -> list[str]
 ```
 
 ## Overview
 
 This function batch-processes all NIfTI files in a directory by applying the same CT windowing parameters to each using `windowing`. It is designed for standardizing tissue visualization across an entire dataset.
+
+Floating point results are stored as float32.
 
 ## Parameters
 
@@ -45,7 +47,7 @@ This function batch-processes all NIfTI files in a directory by applying the sam
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -66,6 +68,16 @@ paths = windowing_dataset(
     preset="brain"
 )
 print(f"Processed {len(paths)} files")
+```
+
+![The same slice with no window, brain window and bone window](../../images/ops/windowing.png)
+
+*The same operation is applied to every file in the folder. The brain window makes the lesions visible.*
+
+Command line:
+
+```bash
+nii window scans/ out/ --preset brain
 ```
 
 ### Custom Window for Dataset

@@ -14,8 +14,9 @@ resampling(
     nii_path: str,
     output_path: str,
     desired_volume: tuple,
-    debug: bool = False
-) -> None
+    debug: bool = False,
+    interpolation: str = 'bspline'
+) -> str
 ```
 
 ## Overview
@@ -35,21 +36,24 @@ This is essential for:
 - Preparing data for fixed-size network inputs
 - Balancing detail and processing speed
 
-<br><img src="../images/resampled-1.png" width="100%"><br>
-<br><img src="../images/resampled-2.png" width="100%"><br>
+<br><img src="../../images/resampled-1.png" width="100%"><br>
+<br><img src="../../images/resampled-2.png" width="100%"><br>
+
+The field of view is preserved exactly: only the number of voxels (and so the spacing) changes. For a target spacing in mm use [`resample_to_spacing`](resample_to_spacing.html).
 
 ## Parameters
 
 | Name             | Type    | Default    | Description                                                                                          |
 |------------------|---------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`       | `str`   | *required* | Path to the input volume in `.nii.gz` format.                                                       |
+| `nii_path`       | `str`   | *required* | Path to the input volume in `.nii.gz` or `.nii` format.                                                       |
 | `output_path`    | `str`   | *required* | Directory where the resampled volume will be saved. Created automatically if it doesn't exist.      |
 | `desired_volume` | `tuple` | *required* | Target volume size as `(X, Y, Z)`. Must contain exactly three integers.                            |
 | `debug`          | `bool`  | `False`    | If `True`, prints the output file path.                                                             |
+| `interpolation` | `str` | `"bspline"` | `"bspline"`, `"linear"` or `"nearest"`. Use `"nearest"` for masks and label maps. |
 
 ## Returns
 
-`None` – The function saves the resampled volume to disk.
+`str` – Path to the resampled file.
 
 ## Output File
 
@@ -136,12 +140,12 @@ Choose `desired_volume` based on your requirements:
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                     |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | `desired_volume` does not contain exactly 3 values                 |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
 - **Output Directory**: Automatically created if it doesn't exist
 - **Metadata Preservation**: Origin, direction, and data type are maintained
@@ -162,6 +166,16 @@ resampling(
     desired_volume=(224, 224, 128)
 )
 # Output: resampled/patient_001_resampled.nii.gz
+```
+
+![A head resampled to fewer voxels](../../images/ops/resampling.png)
+
+*Same field of view, coarser voxels.*
+
+Command line:
+
+```bash
+nii resample scan.nii.gz out/ --size 64 64 32
 ```
 
 ### With Debug Output

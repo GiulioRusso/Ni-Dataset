@@ -4,6 +4,73 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor bumps may add features).
 
+## [Unreleased]
+
+### Changed
+These change the results of existing workflows. Check them before rerunning.
+
+- `crop_and_pad` and `swap_nifti_views` keep voxel values and on-disk dtype exactly.
+  Before, integer labels could come back rescaled (1 as 0.996).
+- `intensity_normalization`, `windowing` and `rescale_intensity` really store
+  float32, even when the input is an integer volume.
+- `from_2D_to_3D_coords`: the `coronal` mapping was wrong and now matches the
+  convention of `extract_annotations`.
+- `extract_annotations` gives one annotation per connected lesion, not one per label
+  value (`split_components=False` restores the old behaviour). Annotation counts change.
+- `register_annotation` with `recalculate_bbox=True` writes one box per lesion and
+  keeps its label value, instead of one box of value 1.
+- `extract_bounding_boxes`: `voxel_size` defaults to the file header spacing, not
+  3 x 3 x 3 mm, so the volume threshold keeps different regions.
+- `extract_annotations` in `volume` mode with `center` output: `CENTER_Z` is the middle
+  slice of the box, not the first one.
+- `resample_to_reference`, `apply_transform` and `register_CTA` fill voxels outside the
+  field of view with the input minimum, not 0 (`fill_value` / `--fill` to choose).
+- `resampling`: the output origin is shifted so the field of view is preserved; values
+  and alignment differ slightly.
+- `intensity_normalization(method="histogram")` maps equal inputs to equal outputs.
+- `dicom_to_nifti` raises `ValueError` when a folder holds several series (pass `series_uid`).
+- `compute_volume_statistics_dataset` with masks skips scans without a usable mask
+  instead of using the whole volume. An empty or wrong-shaped mask raises `ValueError`.
+- `numpy_to_nifti` names the output after the input without `.npy` / `.npz` only, so
+  `case.v2.npy` gives `case.v2.nii.gz`.
+- `nii` folder commands exit `1` when some files failed or were skipped.
+- A pipeline step that produces no outputs now fails.
+
+### Added
+- `nii` commands: `info`, `reorient`, `window`, `normalize`, `resample`, `resample-to`,
+  `apply-transform`, `crop-pad`, `apply-mask`, `remap-labels`, `brain-mask`, `bbox`,
+  `stats`, `compare`, `split`, `slices`, `annotations`, `mip`, `overlay`, `skull-strip`,
+  `register`, `register-mask`, `register-annotation`, `to-numpy`, `from-numpy`;
+  `from-dicom` gains `--series-uid`, `--all` and `--list`.
+- Functions: `volume_info`, `reorient`, `reorient_dataset`, `resample_to_spacing`,
+  `resample_to_spacing_dataset`, `list_dicom_series`, `dicom_to_nifti_dataset`,
+  `apply_mask`, `apply_mask_dataset`, `remap_labels`, `remap_labels_dataset`.
+- `overlay_mask_on_volume_dataset` also accepts masks named `<PREFIX>_mask.nii.gz`.
+- `interpolation` for `resampling`; `hausdorff_mm` in `compare_volumes`;
+  `patient_regex` and `mask_folder` in `split_dataset`.
+- Pipeline ops: `from_dicom`, `reorient`, `window`, `normalize`, `rescale`, `crop_pad`,
+  `crop_content`, `resample_spacing`, `resample_to_reference`, `brain_mask`,
+  `apply_mask`, `remap_labels`, `bounding_boxes`, `stats`.
+- Before/after figures for the operations in the documentation (`docs/make_images.py`).
+
+### Fixed
+- QC: corrupt or truncated files are reported as errors (`readable_data`,
+  `readable_image` / `mask` / `annotation`) instead of crashing; one bad item no longer
+  stops a dataset run; relative CSV paths are also resolved from the CSV folder; JSON
+  reports are valid (NaN / inf as `null`).
+- `nifti_to_dicom`: valid Study, Series and FrameOfReference UIDs shared by all slices;
+  float data is stored with `RescaleSlope` / `RescaleIntercept` instead of being
+  truncated; slice thickness is written.
+- `resampling` no longer truncates integer types and keeps values within the input range.
+- `mip` keeps the input dtype and header.
+- `register_mask_dataset` and `register_annotation_dataset` strip only the trailing
+  `_mask` / `_bbox` from names.
+- `generate_brain_mask` gives a clear `ValueError` when no foreground is left.
+- macOS `._*` files are ignored in dataset folders.
+- Pipelines: malformed braces are reported at validation; the manifest is written
+  before and after every step.
+- Views warn when the array axes are not (left-right, back-front, down-up).
+
 ## [0.9.1] - 2026-10-17
 
 ### Changed

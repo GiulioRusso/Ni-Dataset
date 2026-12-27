@@ -13,11 +13,11 @@ Detect connected components in a segmentation mask, filter by physical volume, a
 extract_bounding_boxes(
     mask_path: str,
     output_path: str,
-    voxel_size: tuple = (3.0, 3.0, 3.0),
+    voxel_size: Optional[tuple] = None,
     volume_threshold: float = 1000.0,
     mask_value: int = 1,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
@@ -35,22 +35,22 @@ The output is useful for:
 - Removing small false positives from automated segmentations
 - Generating region proposals for detection tasks
 
-<br><img src="../images/extract-bounding-box.png" width="100%"><br>
+<br><img src="../../images/extract-bounding-box.png" width="100%"><br>
 
 ## Parameters
 
 | Name               | Type    | Default           | Description                                                                                          |
 |--------------------|---------|-------------------|------------------------------------------------------------------------------------------------------|
-| `mask_path`        | `str`   | *required*        | Path to the input segmentation mask in `.nii.gz` format.                                            |
+| `mask_path`        | `str`   | *required*        | Path to the input segmentation mask in `.nii.gz` or `.nii` format.                                            |
 | `output_path`      | `str`   | *required*        | Directory where the bounding box mask will be saved. Created automatically if it doesn't exist.     |
-| `voxel_size`       | `tuple` | `(3.0, 3.0, 3.0)` | Physical voxel dimensions in millimeters as `(x, y, z)` for volume calculations.                   |
+| `voxel_size`       | `tuple` | `None`            | Voxel size in mm used for volumes. `None` uses the spacing in the mask header. |
 | `volume_threshold` | `float` | `1000.0`          | Minimum component volume in mm³ required to generate a bounding box.                                |
 | `mask_value`       | `int`   | `1`               | Integer label value in the mask representing the target region to analyze.                          |
 | `debug`            | `bool`  | `False`           | If `True`, prints detailed information about detected components and output path.                   |
 
 ## Returns
 
-`None` – The function saves the bounding box mask to disk.
+`str` – Path to the saved bounding box mask.
 
 ## Output File
 
@@ -102,15 +102,15 @@ Bounding boxes are the minimal axis-aligned rectangles that completely contain e
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input mask file does not exist                                |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | Input is not a 3D NIfTI image                                     |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI mask
 - **Output Directory**: Automatically created if it doesn't exist
-- **Voxel Size Accuracy**: Ensure `voxel_size` matches your scan's actual resolution for accurate volume filtering
+- **Voxel Size Accuracy**: Leave `voxel_size=None` to use the header spacing; set it only if the header is wrong
 - **Progress Display**: Shows progress bar during component processing
 - **Box Representation**: Bounding boxes are filled volumes, not just edges
 
@@ -125,11 +125,20 @@ from nidataset.volume import extract_bounding_boxes
 extract_bounding_boxes(
     mask_path="segmentations/tumor_mask.nii.gz",
     output_path="bounding_boxes/",
-    voxel_size=(3.0, 3.0, 3.0),
     volume_threshold=1000.0,
     mask_value=1
 )
 # Output: bounding_boxes/tumor_mask_bounding_boxes.nii.gz
+```
+
+![Lesion mask turned into bounding boxes](../../images/ops/extract_bounding_boxes.png)
+
+*The lesion below the volume threshold gets no box.*
+
+Command line:
+
+```bash
+nii bbox mask.nii.gz out/ --min-volume 1000
 ```
 
 ### High-Resolution Scans

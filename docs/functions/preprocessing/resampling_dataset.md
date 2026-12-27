@@ -14,9 +14,10 @@ resampling_dataset(
     nii_folder: str,
     output_path: str,
     desired_volume: tuple,
-    saving_mode: str = "case",
-    debug: bool = False
-) -> None
+    saving_mode: str = 'case',
+    debug: bool = False,
+    interpolation: str = 'bspline'
+) -> list
 ```
 
 ## Overview
@@ -36,19 +37,22 @@ This is essential for:
 - Enabling batch processing with fixed-size inputs
 - Preparing data for convolutional neural networks
 
+The field of view is preserved exactly: only the number of voxels (and so the spacing) changes. For a target spacing in mm use [`resample_to_spacing`](resample_to_spacing.html).
+
 ## Parameters
 
 | Name             | Type    | Default    | Description                                                                                          |
 |------------------|---------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`     | `str`   | *required* | Path to the directory containing input volumes in `.nii.gz` format.                                 |
+| `nii_folder`     | `str`   | *required* | Path to the directory containing input volumes in `.nii.gz` or `.nii` format.                                 |
 | `output_path`    | `str`   | *required* | Root directory where resampled volumes will be saved.                                               |
 | `desired_volume` | `tuple` | *required* | Target volume size as `(X, Y, Z)`. Must contain exactly three integers.                            |
 | `saving_mode`    | `str`   | `"case"`   | Organization mode: `"case"` (folder per volume) or `"folder"` (shared folder).                     |
 | `debug`          | `bool`  | `False`    | If `True`, prints processing summary after completion.                                              |
+| `interpolation` | `str` | `"bspline"` | `"bspline"`, `"linear"` or `"nearest"`. Use `"nearest"` for masks and label maps. |
 
 ## Returns
 
-`None` – The function saves resampled volumes to disk.
+`list` – Paths of the resampled files.
 
 ## Output Organization
 
@@ -123,13 +127,13 @@ Choose `desired_volume` based on your needs:
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 | `ValueError`         | `desired_volume` does not contain exactly 3 values                 |
 | `ValueError`         | Invalid `saving_mode` parameter                                    |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **3D Volumes Required**: Input must be 3D NIfTI images
 - **B-spline Interpolation**: Provides smooth, high-quality results
 - **Field of View**: Automatically preserved through spacing adjustment
@@ -152,6 +156,16 @@ resampling_dataset(
     saving_mode="case"
 )
 # Creates: dataset/resampled/scan_001/scan_001_resampled.nii.gz, ...
+```
+
+![A head resampled to fewer voxels](../../images/ops/resampling.png)
+
+*The same operation is applied to every file in the folder. Same field of view, coarser voxels.*
+
+Command line:
+
+```bash
+nii resample scans/ out/ --size 64 64 32
 ```
 
 ### Folder Mode Organization

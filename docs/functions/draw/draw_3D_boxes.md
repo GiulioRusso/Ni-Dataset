@@ -31,7 +31,7 @@ Common use cases include:
 
 The output is saved as `<FILENAME>_boxes.nii.gz` and can be loaded in any NIfTI viewer for visualization.
 
-<br><img src="../images/draw-3D-boxes.png" width="100%"><br>
+<br><img src="../../images/draw-3D-boxes.png" width="100%"><br>
 
 ## Parameters
 
@@ -101,7 +101,7 @@ This allows visual differentiation of boxes by confidence level in image viewers
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The reference file at `nii_path` does not exist                   |
-| `ValueError`         | The file is not in `.nii.gz` format                               |
+| `ValueError`         | The file is not in `.nii.gz` or `.nii` format                               |
 | `ValueError`         | Required columns are missing from the dataframe                   |
 | `ValueError`         | The dataframe contains NaN values                                 |
 
@@ -141,6 +141,10 @@ draw_3D_boxes(
 )
 # Output: visualizations/patient_001_boxes.nii.gz (all boxes with intensity 1)
 ```
+
+![A table of 3D boxes turned into a box volume](../../images/ops/draw_3D_boxes.png)
+
+*One row becomes one box, seen here in two planes.*
 
 ### Score-Based Intensity
 Color-code boxes by confidence scores:

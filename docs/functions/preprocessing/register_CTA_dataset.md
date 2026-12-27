@@ -16,19 +16,20 @@ register_CTA_dataset(
     template_path: str,
     template_mask_path: str,
     output_path: str,
-    saving_mode: str = "case",
+    saving_mode: str = 'case',
     cleanup: bool = False,
     debug: bool = False,
     number_histogram_bins: int = 128,
     learning_rate: Optional[float] = None,
     number_iterations: int = 2000,
-    initialization_strategy: int = sitk.CenteredTransformInitializerFilter.MOMENTS,
+    initialization_strategy: int = 1,
     sigma_first: float = 2.0,
     sigma_second: float = 3.0,
     metric_sampling_percentage: float = 0.5,
     initial_transform = None,
-    random_seed: Optional[int] = 42
-) -> None
+    random_seed: Optional[int] = 42,
+    fill_value: Optional[float] = None
+) -> list
 ```
 
 ## Overview
@@ -51,7 +52,7 @@ Registration is essential for:
 
 | Name                         | Type   | Default    | Description                                                                                          |
 |------------------------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`                 | `str`  | *required* | Path to the directory containing input volumes in `.nii.gz` format.                                 |
+| `nii_folder`                 | `str`  | *required* | Path to the directory containing input volumes in `.nii.gz` or `.nii` format.                                 |
 | `mask_folder`                | `str`  | *required* | Path to the directory containing brain masks. Must have matching filenames.                         |
 | `template_path`              | `str`  | *required* | Path to the reference template volume for registration.                                             |
 | `template_mask_path`         | `str`  | *required* | Path to the template's brain mask.                                                                  |
@@ -62,16 +63,17 @@ Registration is essential for:
 | `number_histogram_bins`      | `int`  | `128`      | Number of histogram bins for Mattes Mutual Information metric. Common values: 10, 50, 64, 128.     |
 | `learning_rate`              | `float` or `None`| `None` | Gradient Descent learning rate. `None` estimates it once from physical-shift scales (recommended). A number is used as given. Before 0.9.0 this value was silently ignored. |
 | `number_iterations`          | `int`  | `2000`     | Maximum number of optimization iterations. Common values: 500-5000.                                 |
-| `initialization_strategy`    | `int`  | `MOMENTS`  | Strategy for initializing transformation: `MOMENTS` (center of mass) or `GEOMETRY` (center/orientation). |
+| `initialization_strategy`    | `int`  | `1` (MOMENTS) | Strategy for initializing transformation: `MOMENTS` (center of mass) or `GEOMETRY` (center/orientation). |
 | `sigma_first`                | `float`| `2.0`      | Standard deviation for the first Gaussian smoothing filter.                                         |
 | `sigma_second`               | `float`| `3.0`      | Standard deviation for the second Gaussian smoothing filter.                                        |
 | `metric_sampling_percentage` | `float`| `0.5`      | Percentage of voxels to sample for metric evaluation (0.0-1.0). Default: 0.5 (50%).               |
 | `initial_transform`          | `None` | `None`     | Initial transformation object. If `None`, defaults to `sitk.Euler3DTransform()`.                   |
 | `random_seed`                | `int` or `None` | `42` | Positive seed for the random metric sampling: same inputs, same transform. `None` seeds from the wall clock (pre-0.9.0 behaviour). `0` is rejected (SimpleITK reads it as wall clock). |
+| `fill_value` | `float` | `None` | Value for voxels outside the input image. `None` uses the input minimum (air stays air on CT). |
 
 ## Returns
 
-`None` – The function saves registered volumes and transformations to disk.
+`list` – Paths of the registered images.
 
 ## Output Organization
 
@@ -224,12 +226,12 @@ The registration process for each volume:
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 | `ValueError`         | Invalid `saving_mode` parameter (must be `"case"` or `"folder"`)  |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **Mask Requirement**: Each volume must have a corresponding mask with matching filename in `mask_folder`
 - **Template Selection**: Choose a representative template from your dataset
 - **Sequential Processing**: Volumes are registered one at a time with a progress bar (tqdm)
@@ -254,6 +256,16 @@ register_CTA_dataset(
     saving_mode="case"
 )
 # Creates: dataset/registered/case_001/case_001_registered.nii.gz, ...
+```
+
+![A rotated head registered to a template](../../images/ops/register_CTA.png)
+
+*The same operation is applied to every file in the folder. In the checkerboard the edges of template and result line up.*
+
+Command line:
+
+```bash
+nii register scans/ out/ --mask masks/ --template template.nii.gz --template-mask template_mask.nii.gz
 ```
 
 ### Custom Registration Parameters

@@ -13,10 +13,10 @@ Batch generate brain tissue masks for all medical imaging volumes in a dataset f
 generate_brain_mask_dataset(
     nii_folder: str,
     output_path: str,
-    threshold: tuple = None,
+    threshold: Optional[tuple] = None,
     closing_radius: int = 3,
     debug: bool = False
-) -> None
+) -> list
 ```
 
 ## Overview
@@ -38,7 +38,7 @@ This is particularly useful for:
 
 | Name             | Type              | Default | Description                                                                                          |
 |------------------|-------------------|---------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`     | `str`             | *required* | Path to the directory containing medical volumes in `.nii.gz` format.                             |
+| `nii_folder`     | `str`             | *required* | Path to the directory containing medical volumes in `.nii.gz` or `.nii` format.                             |
 | `output_path`    | `str`             | *required* | Directory where brain masks will be saved. Created automatically if it doesn't exist.             |
 | `threshold`      | `tuple` or `None` | `None`  | Intensity range `(low, high)` for segmentation. If `None`, uses automatic Otsu thresholding.        |
 | `closing_radius` | `int`             | `3`     | Radius for morphological closing operation to refine mask boundaries.                                |
@@ -46,7 +46,7 @@ This is particularly useful for:
 
 ## Returns
 
-`None` – The function saves binary mask files to disk.
+`list` – Paths of the saved masks.
 
 ## Output Files
 
@@ -95,11 +95,11 @@ The `closing_radius` parameter controls the morphological closing operation:
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **3D Volumes Required**: Input must be 3D NIfTI images
 - **Progress Display**: Shows progress bar during processing
 - **Error Handling**: Individual file failures are reported but don't stop batch processing
@@ -121,6 +121,16 @@ generate_brain_mask_dataset(
     closing_radius=3
 )
 # Creates: dataset/brain_masks/<scan>_mask.nii.gz for each scan
+```
+
+![Threshold, then hole filling, giving a brain mask](../../images/ops/generate_brain_mask.png)
+
+*The same operation is applied to every file in the folder. Ventricles and vessels are filled in the final mask.*
+
+Command line:
+
+```bash
+nii brain-mask scans/ out/
 ```
 
 ### Manual Thresholding

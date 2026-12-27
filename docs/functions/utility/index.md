@@ -7,4 +7,4 @@ has_children: true
 
 # Utility
 
-Functions from `nidataset.utility`.
+Functions from `nidataset.utility`: dataset inspection and `volume_info`.

@@ -1,7 +1,7 @@
 ---
 title: crop_to_content
 parent: Quick Operations (nii)
-nav_order: 6
+nav_order: 7
 ---
 
 # `crop_to_content`
@@ -54,6 +54,7 @@ The output is saved as `<PREFIX>_content.nii.gz`.
 | `FileNotFoundError` | Input file does not exist                              |
 | `ValueError`        | Input file is not a valid `.nii.gz` / `.nii`           |
 | `ValueError`        | No voxel passes the foreground test (empty volume)     |
+| `ValueError`        | The volume is not 3D |
 
 ## Usage Notes
 
@@ -72,6 +73,9 @@ from nidataset.spatial import crop_to_content
 crop_to_content("scan.nii.gz", "out/")
 # Output: out/scan_content.nii.gz
 ```
+
+![Empty borders trimmed from a CT slice](../images/ops/crop_to_content.png)
+*The orange box encloses the voxels above the threshold, plus the margin.*
 
 ### Keep a 2-voxel margin
 

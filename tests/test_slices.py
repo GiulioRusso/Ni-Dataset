@@ -1,9 +1,11 @@
 """Tests for nidataset.slices: slice and annotation extraction, single file and dataset."""
 
 import csv
+import logging
 import os
 
 import numpy as np
+import pandas as pd
 import pytest
 from conftest import save_nifti
 from PIL import Image
@@ -151,3 +153,51 @@ def test_extract_annotations_dataset(tmp_path, annotation, saving_mode):
     for bad in ({"saving_mode": "x"}, {"extraction_mode": "x"}, {"data_mode": "x"}):
         with pytest.raises(ValueError):
             nid.extract_annotations_dataset(str(tmp_path), str(tmp_path / "bad"), **bad)
+
+
+@pytest.mark.parametrize("view", ["axial", "coronal", "sagittal"])
+def test_extract_annotations_round_trip_through_2d_to_3d(tmp_path, view):
+    data = np.zeros((9, 8, 7), dtype=np.uint8)
+    data[1:3, 3:7, 4:5] = 1
+    src = save_nifti(tmp_path / "a.nii.gz", data)
+    (path,) = nid.extract_annotations(src, str(tmp_path / "o"), view=view, saving_mode="volume", data_mode="box")
+    df = pd.read_csv(path).rename(columns={"Z_MIN": "SLICE_NUMBER_MIN", "Z_MAX": "SLICE_NUMBER_MAX"})
+    boxes = nid.from_2D_to_3D_coords(df, view)
+    assert boxes[["X_MIN", "Y_MIN", "Z_MIN", "X_MAX", "Y_MAX", "Z_MAX"]].values.tolist() == [[1, 3, 4, 2, 6, 4]]
+    points = df[["X_MIN", "Y_MIN", "SLICE_NUMBER_MIN"]].set_axis(["X", "Y", "SLICE_NUMBER"], axis=1)
+    assert nid.from_2D_to_3D_coords(points, view)[["X", "Y", "Z"]].values.tolist() == [[1, 3, 4]]
+
+
+@pytest.mark.parametrize(("split", "count"), [(True, 2), (False, 1)])
+def test_extract_annotations_splits_components(tmp_path, split, count):
+    data = np.zeros((10, 10, 6), dtype=np.uint8)
+    data[1:3, 1:3, 1:3] = 1
+    data[3, 3, 3] = 1  # touches the first block by a corner only: same 26-connected component
+    data[6:8, 6:8, 1:3] = 1
+    save_nifti(tmp_path / "in" / "a.nii.gz", data)
+    total = nid.extract_annotations_dataset(
+        str(tmp_path / "in"),
+        str(tmp_path / "o"),
+        saving_mode="view",
+        extraction_mode="volume",
+        data_mode="box",
+        save_stats=True,
+        split_components=split,
+    )
+    assert total == count
+    assert len(_rows(tmp_path / "o" / "axial" / "a.csv")) == count + 1
+
+
+@pytest.mark.parametrize(("view", "center_z"), [("axial", 2.5), ("coronal", 1.5), ("sagittal", 2.0)])
+def test_extract_annotations_volume_center_is_slice_center(tmp_path, annotation, view, center_z):
+    (path,) = nid.extract_annotations(annotation, str(tmp_path / "o"), view=view, saving_mode="volume")
+    assert float(_rows(path)[1][2]) == center_z
+
+
+@pytest.mark.parametrize("func", [nid.extract_slices, nid.extract_annotations])
+def test_slice_extraction_warns_once_on_non_xyz_volume(tmp_path, caplog, func):
+    permuted = np.eye(4)[:, [2, 1, 0, 3]]
+    src = save_nifti(tmp_path / "p.nii.gz", np.ones((3, 3, 3), np.uint8), permuted)
+    with caplog.at_level(logging.WARNING, logger="nidataset"):
+        func(src, str(tmp_path / "o"))
+    assert caplog.text.count("has orientation") == 1

@@ -5,6 +5,7 @@ from typing import Optional
 
 import nibabel as nib
 import numpy as np
+import scipy.ndimage as ndi
 from PIL import Image
 from tqdm import tqdm
 
@@ -14,6 +15,7 @@ from ._helpers import (
     strip_nifti_ext,
     validate_nifti_path,
     validate_view,
+    warn_if_not_xyz,
 )
 
 logger = logging.getLogger("nidataset")
@@ -109,6 +111,7 @@ def extract_slices(
 
     # load the NIfTI file
     nii_img = nib.load(nii_path)
+    warn_if_not_xyz(nii_img.affine, nii_path)
     nii_data = nii_img.get_fdata()
 
     # validate NIfTI data dimensions
@@ -345,6 +348,19 @@ def extract_slices_dataset(
 # Annotations
 
 
+def _label_boxes(data: np.ndarray, split_components: bool) -> list[tuple[slice, ...]]:
+    """
+    Slices enclosing the voxels of each positive label value; with ``split_components``,
+    of each 26-connected component of each label value.
+    """
+    boxes: list[tuple[slice, ...]] = []
+    for value in np.unique(data[data > 0]):
+        mask = data == value
+        labeled = ndi.label(mask, structure=np.ones((3, 3, 3)))[0] if split_components else mask.astype(np.uint8)
+        boxes.extend(ndi.find_objects(labeled))
+    return boxes
+
+
 def extract_annotations(
     nii_path: str,
     output_path: str,
@@ -353,6 +369,7 @@ def extract_annotations(
     data_mode: str = "center",
     target_size: Optional[tuple[int, int]] = None,
     debug: bool = False,
+    split_components: bool = True,
 ) -> list[str]:
     """
     Extracts annotations from a NIfTI annotation file and saves them as CSV, based on the selected view and named with:
@@ -396,6 +413,11 @@ def extract_annotations(
 
     :param debug:
         If ``True``, prints additional information about the extraction.
+
+    :param split_components:
+        If ``True`` (default), every 26-connected component of each label value gets its
+        own annotation, so separate lesions sharing a value are kept apart. If ``False``,
+        one annotation is produced per label value.
 
     :returns:
         List of saved CSV file paths.
@@ -456,6 +478,7 @@ def extract_annotations(
 
     # load the NIfTI file
     nii_img = nib.load(nii_path)
+    warn_if_not_xyz(nii_img.affine, nii_path)
     nii_data = nii_img.get_fdata()
 
     # validate NIfTI data dimensions
@@ -506,19 +529,13 @@ def extract_annotations(
         pad_offset_y = pad_h // 2  # offset for Y dimension (height, rows)
         pad_offset_x = pad_w // 2  # offset for X dimension (width, columns)
 
-    # identify all 3D bounding boxes
-    unique_labels = np.unique(nii_data)
-    unique_labels = unique_labels[unique_labels > 0]
-
     bounding_boxes = []
 
-    # iterate over unique labels to extract bounding box information
-    for label in tqdm(unique_labels, desc=f"Processing {prefix}", unit="box"):
-        positions = np.argwhere(nii_data == label)
-
+    # iterate over the labeled objects to extract bounding box information
+    for box in tqdm(_label_boxes(nii_data, split_components), desc=f"Processing {prefix}", unit="box"):
         # get min/max for bounding box in 3D coordinates (numpy indexing: [X_3D, Y_3D, Z_3D])
-        min_x, min_y, min_z = np.min(positions, axis=0)
-        max_x, max_y, max_z = np.max(positions, axis=0)
+        min_x, min_y, min_z = (s.start for s in box)
+        max_x, max_y, max_z = (s.stop - 1 for s in box)
 
         # calculate 3D centers and radii
         center_x_3d = (min_x + max_x) / 2
@@ -616,7 +633,8 @@ def extract_annotations(
             # write appropriate headers based on data_mode
             if data_mode == "center":
                 writer.writerow(["CENTER_X", "CENTER_Y", "CENTER_Z"])
-                bounding_boxes_vol = [[box[0], box[1], box[2]] for box in bounding_boxes]
+                # box[2], box[3] are the first and last slice: report the center between them
+                bounding_boxes_vol = [[box[0], box[1], (box[2] + box[3]) / 2] for box in bounding_boxes]
             elif data_mode == "radius":
                 writer.writerow(["CENTER_X", "CENTER_Y", "CENTER_Z", "RADIUS_X", "RADIUS_Y", "RADIUS_Z"])
                 bounding_boxes_vol = bounding_boxes
@@ -743,6 +761,7 @@ def extract_annotations_dataset(
     data_mode: str = "center",
     target_size: Optional[tuple[int, int]] = None,
     save_stats: bool = False,
+    split_components: bool = True,
 ) -> int:
     """
     Extracts annotations from all NIfTI annotation files in a dataset folder and saves them as CSV,
@@ -790,6 +809,10 @@ def extract_annotations_dataset(
     :param save_stats:
         If ``True``, saves a CSV file with FILENAME and NUM_ANNOTATIONS information per
         case as ``<VIEW>_annotations_stats.csv``.
+
+    :param split_components:
+        If ``True`` (default), count and export every 26-connected component of each
+        label value separately; if ``False``, one annotation per label value.
 
     :returns:
         Total annotation count across all NIfTI files.
@@ -873,8 +896,7 @@ def extract_annotations_dataset(
         try:
             nii_img = nib.load(nii_path)
             nii_data = nii_img.get_fdata()
-            unique_labels = np.unique(nii_data)
-            num_annotations = len(unique_labels[unique_labels > 0])  # Count non-zero annotations
+            num_annotations = len(_label_boxes(nii_data, split_components))
         except Exception as e:
             tqdm.write(f"Error processing {nii_file} for statistical analysis: {e}")
             continue  # skip this file if an error occurs
@@ -889,11 +911,23 @@ def extract_annotations_dataset(
             case_output_dir = os.path.join(output_path, prefix, view)
             ensure_dir(case_output_dir)
             extract_annotations(
-                nii_path, case_output_dir, view, extraction_mode, data_mode, target_size=target_size, debug=False
+                nii_path,
+                case_output_dir,
+                view,
+                extraction_mode,
+                data_mode,
+                target_size=target_size,
+                split_components=split_components,
             )
         else:
             extract_annotations(
-                nii_path, view_output_dir, view, extraction_mode, data_mode, target_size=target_size, debug=False
+                nii_path,
+                view_output_dir,
+                view,
+                extraction_mode,
+                data_mode,
+                target_size=target_size,
+                split_components=split_components,
             )
 
     # save statistics if enabled

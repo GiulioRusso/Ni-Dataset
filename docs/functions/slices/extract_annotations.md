@@ -13,12 +13,13 @@ Extract bounding box annotations from a 3D label volume and save them as CSV fil
 extract_annotations(
     nii_path: str,
     output_path: str,
-    view: str = "axial",
-    saving_mode: str = "slice",
-    data_mode: str = "center",
-    target_size: Optional[Tuple[int, int]] = None,
-    debug: bool = False
-) -> None
+    view: str = 'axial',
+    saving_mode: str = 'slice',
+    data_mode: str = 'center',
+    target_size: Optional[tuple[int, int]] = None,
+    debug: bool = False,
+    split_components: bool = True
+) -> list[str]
 ```
 
 ## Overview
@@ -32,21 +33,24 @@ This function converts 3D annotation volumes into structured CSV files containin
 
 This function is designed to work with `extract_slices` to create perfectly aligned image-annotation pairs for machine learning applications.
 
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+
 ## Parameters
 
 | Name          | Type                        | Default    | Description                                                                                          |
 |---------------|-----------------------------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`                       | *required* | Path to the input annotation volume in `.nii.gz` format.                                            |
+| `nii_path`    | `str`                       | *required* | Path to the input annotation volume in `.nii.gz` or `.nii` format.                                            |
 | `output_path` | `str`                       | *required* | Directory where CSV files will be saved. Created automatically if it doesn't exist.                 |
 | `view`        | `str`                       | `"axial"`  | Anatomical view for extraction: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
 | `saving_mode` | `str`                       | `"slice"`  | Granularity: `"slice"` (CSV per slice) or `"volume"` (single CSV for entire volume).               |
 | `data_mode`   | `str`                       | `"center"` | Output format: `"center"`, `"box"`, or `"radius"`.                                                  |
 | `target_size` | `Optional[Tuple[int, int]]` | `None`     | Target dimensions (height, width) for coordinate adjustment to account for padding.                |
 | `debug`       | `bool`                      | `False`    | If `True`, prints extraction statistics and file paths.                                             |
+| `split_components` | `bool` | `True` | `True`: one annotation per connected component, so separate lesions with the same value stay apart. `False`: one per label value. |
 
 ## Returns
 
-`None` – The function saves CSV files to disk.
+`list[str]` – Paths of the saved CSV files.
 
 ## Output Filenames
 
@@ -75,7 +79,7 @@ Saves the center coordinates of each annotation's bounding box.
 |------------|---------------------------------------|
 | `CENTER_X` | X coordinate of bounding box center   |
 | `CENTER_Y` | Y coordinate of bounding box center   |
-| `CENTER_Z` | Z coordinate (slice index)            |
+| `CENTER_Z` | Center along the slicing axis         |
 
 **Slice mode columns**:
 
@@ -163,16 +167,16 @@ extract_annotations(..., target_size=(512, 512))
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                     |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | File is not 3D or has invalid dimensions                          |
 | `ValueError`         | Invalid `view`, `saving_mode`, or `data_mode`                     |
 | `ValueError`         | Target size is smaller than slice dimensions                      |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
-- **Label Detection**: Each unique non-zero value is treated as a separate annotation
+- **Label Detection**: Each connected component of each non-zero value is a separate annotation (see `split_components`)
 - **Coordinate System**: Coordinates are in voxel space (0-indexed)
 - **Output Directory**: Automatically created if it doesn't exist
 - **Progress Display**: Shows progress bars for label and slice processing
@@ -180,16 +184,9 @@ extract_annotations(..., target_size=(512, 512))
 ## Important Notes
 
 ### Annotation Naming Convention
-- **All annotation files must end with `_bbox.nii.gz`**
-- This is enforced by the function's validation
-- Examples of valid names:
-  - `patient001_lesion_bbox.nii.gz`
-  - `case001_tumor_bbox.nii.gz`
-  - `vessel_roi_bbox.nii.gz`
-- Examples of invalid names:
-  - `patient001_lesion.nii.gz` (missing `_bbox`)
-  - `lesion.nii.gz` (missing `_bbox`)
-  - `bbox_lesion.nii.gz` (`_bbox` not at end before `.nii.gz`)
+- Any file name works. A trailing `_bbox` is dropped from the output names, so
+  `case001_bbox.nii.gz` gives `case001_axial_042.csv`, matching the slices of `case001.nii.gz`.
+- `register_annotation` does require names ending with `_bbox.nii.gz`.
 
 ## Examples
 
@@ -207,6 +204,16 @@ extract_annotations(
     data_mode="center"
 )
 # Creates: labels/centers/lesion_mask_axial_000.csv, ...
+```
+
+![Annotation rows drawn on the slice they come from](../../images/ops/extract_annotations.png)
+
+*X is the column and y is the row of the exported slice.*
+
+Command line:
+
+```bash
+nii annotations scan_bbox.nii.gz out/ --view axial --format box
 ```
 
 ### Full Bounding Boxes
@@ -288,7 +295,6 @@ extract_slices(
     output_path=image_output,
     view="axial",
     target_size=(512, 512),
-    normalization="min-max",
     debug=True
 )
 

@@ -15,7 +15,7 @@ crop_and_pad_dataset(
     output_path: str,
     target_shape: tuple = (128, 128, 128),
     save_stats: bool = False
-) -> None
+) -> list
 ```
 
 ## Overview
@@ -31,14 +31,14 @@ The function is designed for batch preprocessing of medical imaging datasets, pa
 
 | Name           | Type    | Default           | Description                                                                                          |
 |----------------|---------|-------------------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`   | `str`   | *required*        | Path to the directory containing CTA volumes in `.nii.gz` format.                                   |
+| `nii_folder`   | `str`   | *required*        | Path to the directory containing CTA volumes in `.nii.gz` or `.nii` format.                                   |
 | `output_path`  | `str`   | *required*        | Directory where processed scans will be saved. Created automatically if it doesn't exist.           |
 | `target_shape` | `tuple` | `(128, 128, 128)` | Desired output shape `(X, Y, Z)` applied uniformly to all scans.                                    |
 | `save_stats`   | `bool`  | `False`           | If `True`, saves a `crop_pad_stats.csv` file with original and final shapes for each processed scan.|
 
 ## Returns
 
-`None` – The function processes files in-place and saves outputs to disk.
+`list` – Paths of the saved files.
 
 ## Output Files
 
@@ -58,11 +58,11 @@ When `save_stats=True`, a CSV file `crop_pad_stats.csv` is created in `output_pa
 
 | Exception            | Condition                                                    |
 |----------------------|--------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed; other formats are ignored
+- **Input Format**: `.nii.gz` and `.nii` files are processed; other formats are ignored
 - **3D Volumes Required**: Input scans must be 3D NIfTI images
 - **Progress Display**: Processing progress is shown with a tqdm progress bar
 - **Error Handling**: Files that fail to process are skipped with error messages, allowing the batch to continue
@@ -81,6 +81,16 @@ crop_and_pad_dataset(
     output_path="output/CTA_cropped_padded/",
     target_shape=(128, 128, 128)
 )
+```
+
+![Volume cropped to its content and padded to a target shape](../../images/ops/crop_and_pad.png)
+
+*The same operation is applied to every file in the folder. The empty border shrinks and the shape becomes exactly the target.*
+
+Command line:
+
+```bash
+nii crop-pad scans/ out/ --size 128 128 128
 ```
 
 ### With Statistics Tracking

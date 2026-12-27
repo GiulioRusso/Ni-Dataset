@@ -16,9 +16,9 @@ skull_CTA_dataset(
     f_value: float = 0.1,
     clip_value: tuple = (0, 200),
     cleanup: bool = False,
-    saving_mode: str = "case",
+    saving_mode: str = 'case',
     debug: bool = False
-) -> None
+) -> list
 ```
 
 ## Overview
@@ -42,7 +42,7 @@ This is essential for:
 
 | Name          | Type    | Default      | Description                                                                                          |
 |---------------|---------|--------------|------------------------------------------------------------------------------------------------------|
-| `nii_folder`  | `str`   | *required*   | Path to the directory containing input angiography volumes in `.nii.gz` format.                     |
+| `nii_folder`  | `str`   | *required*   | Path to the directory containing input angiography volumes in `.nii.gz` or `.nii` format.                     |
 | `output_path` | `str`   | *required*   | Root directory where processed volumes will be saved.                                               |
 | `f_value`     | `float` | `0.1`        | Fractional intensity threshold for BET (0-1). Lower values = more aggressive stripping.             |
 | `clip_value`  | `tuple` | `(0, 200)`   | Intensity range `(min, max)` for final clipping after skull removal.                                |
@@ -52,7 +52,7 @@ This is essential for:
 
 ## Returns
 
-`None` — The function saves processed volumes to disk.
+`list` – Paths of the skull-stripped volumes.
 
 ## Output Organization
 
@@ -219,12 +219,12 @@ bet  # Should show BET help message
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 | `ValueError`         | Invalid `saving_mode` parameter                                    |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **Pre-centered Volumes**: Input scans should be centered on brain region
 - **No FOV Cropping**: Function preserves original spatial dimensions
 - **FSL Dependency**: FSL must be properly installed and configured
@@ -248,6 +248,16 @@ skull_CTA_dataset(
     saving_mode="case"
 )
 # Creates: dataset/skull_stripped/scan_001/scan_001.skulled.clipped.nii.gz, ...
+```
+
+![Skull stripping: input, brain mask, output](../../images/ops/skull_CTA.png)
+
+*The same operation is applied to every file in the folder. Skull, scalp and the external marker are gone.*
+
+Command line:
+
+```bash
+nii skull-strip scans/ out/
 ```
 
 ### Folder Mode Organization

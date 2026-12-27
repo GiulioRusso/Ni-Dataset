@@ -13,10 +13,10 @@ Compute voxel-wise similarity metrics between two NIfTI volumes for evaluating s
 compare_volumes(
     nii_path_a: str,
     nii_path_b: str,
-    metrics: Optional[List[str]] = None,
+    metrics: Optional[list[str]] = None,
     mask_path: Optional[str] = None,
     debug: bool = False
-) -> Dict[str, float]
+) -> dict[str, float]
 ```
 
 ## Overview
@@ -36,6 +36,7 @@ This is useful for:
 | `dice`          | Binary    | [0, 1]          | Dice similarity coefficient (2×intersection / sum)                  |
 | `jaccard`       | Binary    | [0, 1]          | Jaccard index / Intersection over Union                             |
 | `hausdorff`     | Binary    | [0, ∞)          | Maximum surface distance in voxels                                  |
+| `hausdorff_mm`  | Binary    | [0, ∞)          | Same distance in mm, using the spacing of the first volume          |
 | `mse`           | Intensity | [0, ∞)          | Mean Squared Error                                                  |
 | `mae`           | Intensity | [0, ∞)          | Mean Absolute Error                                                 |
 | `psnr`          | Intensity | [0, ∞)          | Peak Signal-to-Noise Ratio (dB)                                     |
@@ -67,6 +68,7 @@ This is useful for:
 ## Usage Notes
 
 - **Shape Requirement**: Both volumes must have identical shapes
+- **Different affines**: only a warning; voxels are compared by index
 - **Binary Metrics**: Dice, Jaccard, and Hausdorff treat any non-zero voxel as foreground
 - **Hausdorff Distance**: Computed on full volumes even when a mask is provided
 - **Perfect Match**: Dice and Jaccard return `1.0` when both volumes are empty
@@ -87,6 +89,16 @@ results = compare_volumes(
 )
 print(f"Dice: {results['dice']:.4f}")
 print(f"Hausdorff: {results['hausdorff']:.2f} voxels")
+```
+
+![Two lesion masks and the metrics returned](../../images/ops/compare_volumes.png)
+
+*The two masks overlap only partly, which gives a Dice below 0.5.*
+
+Command line:
+
+```bash
+nii compare pred.nii.gz truth.nii.gz --metrics dice hausdorff_mm
 ```
 
 ### All Metrics

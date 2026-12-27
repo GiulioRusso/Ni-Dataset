@@ -13,7 +13,7 @@ Extract comprehensive metadata from all NIfTI volumes in a folder and save the s
 dataset_images_info(
     nii_folder: str,
     output_path: str
-) -> None
+) -> list[list]
 ```
 
 ## Overview
@@ -28,16 +28,18 @@ This function generates a detailed metadata summary for medical imaging datasets
 
 All metadata is saved to `dataset_images_info.csv` in the specified output directory.
 
+The data type column reports the type stored on disk.
+
 ## Parameters
 
 | Name          | Type  | Default    | Description                                                                              |
 |---------------|-------|------------|------------------------------------------------------------------------------------------|
-| `nii_folder`  | `str` | *required* | Path to the directory containing NIfTI volumes in `.nii.gz` format.                     |
+| `nii_folder`  | `str` | *required* | Path to the directory containing NIfTI volumes in `.nii.gz` or `.nii` format.                     |
 | `output_path` | `str` | *required* | Directory where the CSV file will be saved. Created automatically if it doesn't exist.  |
 
 ## Returns
 
-`None` – The function saves results to disk.
+`list[list]` – The rows written to the CSV.
 
 ## Output File
 
@@ -90,11 +92,11 @@ scan_002.nii.gz,"(256, 256, 150)","(1.0, 1.0, 1.5)",float32,-1024.0,3071.0,12456
 
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
-| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` files    |
+| `FileNotFoundError`  | The `nii_folder` does not exist or contains no `.nii.gz` or `.nii` files    |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are processed
+- **Input Format**: `.nii.gz` and `.nii` files are processed
 - **Progress Display**: Shows a progress bar during metadata extraction
 - **Error Handling**: Files that fail to process are skipped with error messages
 - **Output Directory**: Automatically created if it doesn't exist
@@ -113,6 +115,16 @@ dataset_images_info(
     output_path="dataset/metadata/"
 )
 # Creates: dataset/metadata/dataset_images_info.csv
+```
+
+![Folder of scans summarised in a CSV](../../images/ops/dataset_images_info.png)
+
+*One row per volume.*
+
+Command line:
+
+```bash
+nii info scans/
 ```
 
 ### Quality Control Analysis

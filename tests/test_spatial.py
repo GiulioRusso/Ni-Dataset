@@ -157,3 +157,49 @@ def test_dicom_roundtrip_preserves_world_geometry(tmp_path, run):
     assert np.allclose(got.affine, want.affine, atol=1e-3)
     # GDCM must not leave the process in the "C" locale (ASCII default encoding).
     assert locale.getpreferredencoding(False) == encoding
+
+
+@pytest.mark.parametrize("code", ["RAS", "LPI", "SPL", "ira"])
+def test_reorient_preserves_marker_world_and_values(tmp_path, code):
+    data = _marker_volume().astype(np.int16)
+    src = _save(tmp_path, data)
+    out = nid.spatial.reorient(src, str(tmp_path / "o"), orientation=code)
+    assert out.endswith(f"vol_{code.upper()}.nii.gz")
+    od, oa = _load(out)
+    assert od.dtype == np.int16
+    assert "".join(nib.aff2axcodes(oa)) == code.upper()
+    assert np.array_equal(np.sort(od, axis=None), np.sort(data, axis=None))
+    assert np.allclose(_marker_world(od, oa), _marker_world(data, AFFINE))
+
+
+def test_reorient_dataset_and_bad_code(tmp_path):
+    src = _save(tmp_path, _marker_volume())
+    assert len(nid.spatial.reorient_dataset(str(tmp_path), str(tmp_path / "o"))) == 1
+    for bad in ("RLS", "RA", "XYZ"):
+        with pytest.raises(ValueError, match="orientation"):
+            nid.spatial.reorient(src, str(tmp_path / "b"), orientation=bad)
+
+
+@pytest.mark.parametrize(
+    ("op", "kwargs"),
+    [
+        ("rotate_volume", {}),
+        ("flip_volume", {}),
+        ("crop_volume", {"bbox": (0, 2, 0, 2, 0, 2)}),
+        ("crop_to_content", {}),
+    ],
+)
+def test_geometric_ops_reject_4d(tmp_path, op, kwargs):
+    src = _save(tmp_path, np.ones((3, 3, 3, 2), np.float32))
+    with pytest.raises(ValueError, match="expected a 3D NIfTI file"):
+        getattr(nid, op)(src, str(tmp_path / "o"), **kwargs)
+
+
+def test_flip_keeps_scaled_values(tmp_path):
+    img = nib.Nifti1Image(np.arange(8, dtype=np.int16).reshape(2, 2, 2), AFFINE)
+    img.header.set_slope_inter(0.3, 1.7)
+    src = str(tmp_path / "s.nii.gz")
+    nib.save(img, src)
+    want = np.flip(np.asarray(nib.load(src).dataobj), 0)
+    od, _ = _load(nid.flip_volume(src, str(tmp_path / "o")))
+    np.testing.assert_array_equal(od, want)

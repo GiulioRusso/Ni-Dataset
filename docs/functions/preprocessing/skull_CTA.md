@@ -17,16 +17,16 @@ skull_CTA(
     clip_value: tuple = (0, 200),
     cleanup: bool = False,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
 
 This function implements a multi-stage skull-stripping pipeline specifically designed for contrast-enhanced angiography imaging. The pipeline combines intensity preprocessing with FSL's Brain Extraction Tool (BET) to isolate brain tissue and vasculature from skull and non-brain structures.
 
-<br><img src="../images/skull-CTA-1.png" width="100%"><br>
-<br><img src="../images/skull-CTA-2.png" width="100%"><br>
-<br><img src="../images/skull-CTA-3.png" width="100%"><br>
+<br><img src="../../images/skull-CTA-1.png" width="100%"><br>
+<br><img src="../../images/skull-CTA-2.png" width="100%"><br>
+<br><img src="../../images/skull-CTA-3.png" width="100%"><br>
 
 **Processing pipeline**:
 1. **Initial thresholding**: Clip intensities to [0, 100] range
@@ -46,7 +46,7 @@ This is essential for:
 
 | Name          | Type    | Default    | Description                                                                                          |
 |---------------|---------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`   | *required* | Path to the input angiography volume in `.nii.gz` format.                                           |
+| `nii_path`    | `str`   | *required* | Path to the input angiography volume in `.nii.gz` or `.nii` format.                                           |
 | `output_path` | `str`   | *required* | Directory where all outputs will be saved. Created automatically if it doesn't exist.               |
 | `f_value`     | `float` | `0.1`      | Fractional intensity threshold for BET (0-1). Lower values = more aggressive stripping.             |
 | `clip_value`  | `tuple` | `(0, 200)` | Intensity range `(min, max)` for final clipping after skull removal.                                |
@@ -55,7 +55,7 @@ This is essential for:
 
 ## Returns
 
-`None` – The function saves processed volumes and mask to disk.
+`str` – Path to the skull-stripped, clipped volume. The mask is saved next to it.
 
 ## Output Files
 
@@ -183,13 +183,13 @@ export FSLDIR PATH
 | Exception            | Condition                                                          |
 |----------------------|--------------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                     |
-| `ValueError`         | File is not in `.nii.gz` format                                   |
+| `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | Input data is not 3D                                              |
 | `RuntimeError`       | FSL command execution failed                                      |
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
 - **Pre-centered Volumes**: Input should be centered on brain region
 - **No FOV Cropping**: Original dimensions are preserved
@@ -213,6 +213,16 @@ skull_CTA(
 )
 # Output: processed/patient_001/patient_001_skulled_clipped.nii.gz
 #         processed/patient_001/patient_001_skulled_mask.nii.gz
+```
+
+![Skull stripping: input, brain mask, output](../../images/ops/skull_CTA.png)
+
+*Skull, scalp and the external marker are gone.*
+
+Command line:
+
+```bash
+nii skull-strip scan.nii.gz out/
 ```
 
 ### With Cleanup

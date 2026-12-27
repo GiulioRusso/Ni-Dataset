@@ -4,6 +4,8 @@ Regression tests for nidataset.visualization.
 Synthetic in-memory NIfTI volumes only.
 """
 
+import logging
+
 import nibabel as nib
 import numpy as np
 
@@ -31,3 +33,20 @@ def test_overlay_mask_runs_on_modern_matplotlib(tmp_path):
     assert len(paths) == 5
     for p in paths:
         assert nib.os.path.isfile(p)
+
+
+def test_overlay_and_montage_warn_on_affine_and_orientation(tmp_path, caplog):
+    data = np.ones((4, 4, 4), dtype=np.uint8)
+    permuted = np.eye(4)[:, [2, 1, 0, 3]]
+    vp, mp = str(tmp_path / "v.nii.gz"), _save(tmp_path, data, "m.nii.gz")
+    nib.save(nib.Nifti1Image(data, permuted), vp)
+
+    with caplog.at_level(logging.WARNING, logger="nidataset"):
+        nid.overlay_mask_on_volume(vp, mp, str(tmp_path / "o"))
+    assert caplog.text.count("has orientation") == 1
+    assert caplog.text.count("different affines") == 1
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="nidataset"):
+        nid.create_slice_montage(vp, str(tmp_path / "m"), num_slices=4, cols=2)
+    assert caplog.text.count("has orientation") == 1

@@ -14,10 +14,13 @@ from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
+    find_mask,
     list_nifti_files,
     strip_nifti_ext,
     validate_nifti_path,
     validate_view,
+    warn_if_affine_differs,
+    warn_if_not_xyz,
 )
 
 logger = logging.getLogger("nidataset")
@@ -94,11 +97,14 @@ def overlay_mask_on_volume(
     validate_view(view)
     ensure_dir(output_path)
 
-    vol_data = nib.load(nii_path).get_fdata()
-    mask_data = nib.load(mask_path).get_fdata()
+    vol_img, mask_img = nib.load(nii_path), nib.load(mask_path)
+    warn_if_not_xyz(vol_img.affine, nii_path)
+    vol_data = vol_img.get_fdata()
+    mask_data = mask_img.get_fdata()
 
     if vol_data.shape != mask_data.shape:
         raise ValueError(f"Shape mismatch: volume {vol_data.shape} vs mask {mask_data.shape}.")
+    warn_if_affine_differs(vol_img.affine, mask_img.affine, nii_path, mask_path)
 
     view_mapping = {"axial": 2, "coronal": 1, "sagittal": 0}
     axis = view_mapping[view]
@@ -160,7 +166,7 @@ def overlay_mask_on_volume_dataset(
     subdirectory named after the case.
 
     :param nii_folder:    Folder with grayscale NIfTI volumes.
-    :param mask_folder:   Folder with mask NIfTI volumes.
+    :param mask_folder:   Folder with the masks: same filename as the scan, or ``<PREFIX>_mask.nii.gz``.
     :param output_path:   Output directory.
     :param view:          Anatomical view.
     :param alpha:         Overlay opacity.
@@ -181,9 +187,9 @@ def overlay_mask_on_volume_dataset(
 
     for nii_file in tqdm(nii_files, desc="Generating overlays", unit="case"):
         nii_path = os.path.join(nii_folder, nii_file)
-        mask_path = os.path.join(mask_folder, nii_file)
+        mask_path = find_mask(mask_folder, nii_file)
 
-        if not os.path.isfile(mask_path):
+        if mask_path is None:
             logger.warning("No matching mask for '%s', skipping.", nii_file)
             continue
 
@@ -238,7 +244,9 @@ def create_slice_montage(
     validate_view(view)
     ensure_dir(output_path)
 
-    data = nib.load(nii_path).get_fdata()
+    img = nib.load(nii_path)
+    warn_if_not_xyz(img.affine, nii_path)
+    data = img.get_fdata()
     view_mapping = {"axial": 2, "coronal": 1, "sagittal": 0}
     axis = view_mapping[view]
     total = data.shape[axis]

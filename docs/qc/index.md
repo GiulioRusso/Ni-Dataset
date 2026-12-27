@@ -23,6 +23,16 @@ The module is exposed two ways, both first-class:
   JSON-serializable report.
 - **CLI** — the `niqc` command (installed as a `pyproject.toml` entry point).
 
+![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+*Green border: all checks passed. Orange border: an error; the text under each image says why.*
+
+A corrupt or truncated file is reported as an error, not raised:
+
+```bash
+niqc truncated.nii.gz
+# x readable_data: Failed to read voxel data: Compressed file ended before ...
+```
+
 ## Functions
 
 | Function | Purpose |

@@ -17,23 +17,23 @@ register_annotation(
     output_path: str,
     recalculate_bbox: bool = True,
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
 
 This function transforms an annotation (typically a bounding box mask) using a previously computed registration transformation. It can either preserve the deformed annotation or create a new tight bounding box around the transformed region, which is particularly useful for maintaining axis-aligned boxes after rotation or spatial transformations.
 
-<br><img src="../images/register-annotation-1.png" width="100%"><br>
-<br><img src="../images/register-annotation-2.png" width="100%"><br>
-<br><img src="../images/register-annotation-3.png" width="100%"><br>
+<br><img src="../../images/register-annotation-1.png" width="100%"><br>
+<br><img src="../../images/register-annotation-2.png" width="100%"><br>
+<br><img src="../../images/register-annotation-3.png" width="100%"><br>
 
 
 
 **Transformation pipeline**:
 1. **Load**: Reads annotation, transformation, and reference image
 2. **Transform**: Applies transformation using nearest neighbor interpolation
-3. **Recalculate** (optional): Computes new axis-aligned bounding box around transformed region
+3. **Recalculate** (optional): Computes one axis-aligned box per lesion, keeping its label
 4. **Output**: Saves transformed annotation or recalculated bounding box
 
 This is essential for:
@@ -42,6 +42,8 @@ This is essential for:
 - Ensuring annotations remain tight and efficient after rotation
 - Transforming object detection labels for registered volumes
 - Creating standardized annotation datasets
+
+With `recalculate_bbox=True` every lesion (connected component of each label value) gets its own box and keeps its label value. Where boxes overlap, the smaller one wins.
 
 ## Parameters
 
@@ -56,7 +58,7 @@ This is essential for:
 
 ## Returns
 
-`None` — The function saves the transformed annotation to disk.
+`str` – Path to the saved annotation.
 
 ## Output Files
 
@@ -189,6 +191,16 @@ register_annotation(
 #   Original bbox size: 15847 voxels
 #   New bbox: [45:98, 67:112, 34:78]
 # Registered annotation saved at: 'registered/scan_lesion_bbox_registered.nii.gz'
+```
+
+![Three lesion boxes moved to the registered image](../../images/ops/register_annotation.png)
+
+*Each lesion keeps its own box, rebuilt around the moved shape.*
+
+Command line:
+
+```bash
+nii register-annotation scan_bbox.nii.gz out/ --transform scan_transformation.tfm --reference scan_registered.nii.gz
 ```
 
 ### Preserve Deformed Shape

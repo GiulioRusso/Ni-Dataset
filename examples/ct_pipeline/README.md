@@ -37,6 +37,9 @@ steps:                   # run in order
 
 Full reference: [Pipelines documentation](https://giuliorusso.github.io/Ni-Dataset/pipeline/).
 
+The ops used here are listed below. The [full table](https://giuliorusso.github.io/Ni-Dataset/pipeline/#operations)
+also has DICOM conversion, reorientation, resampling to a spacing, windowing, normalization and mask ops.
+
 | op | nidataset function |
 |----|--------------------|
 | `extract_slices` | `extract_slices_dataset` |
@@ -63,8 +66,8 @@ for step in manifest["steps"]:
 
 `run_manifest.json` records the nidataset and Python versions, a SHA-256 of the
 config, start/end time and, per step, the resolved kwargs, timing, return value
-and output folder. A failing step is recorded (`status: failed`, `error`) before
-the run stops.
+and output folder. A step that fails, or produces no outputs, is recorded (`status: failed`) and the
+run stops.
 
 ### Using your own data
 
@@ -168,7 +171,8 @@ or in a pipeline step: `config_path: qc.json`; or `nid.qc.QCConfig.load("qc.json
 ### CI
 
 `niqc scans/ --strict` exits `1` if any check is an error (`0` otherwise, `2` on
-usage errors). `nii run` exits `2` on an invalid config or a failed step.
+usage errors). `nii run` exits `2` on an invalid config or a failed step. Other `nii`
+folder commands exit `1` when some files failed or were skipped.
 
 ### What gets checked
 

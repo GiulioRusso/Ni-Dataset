@@ -6,16 +6,20 @@ from typing import Optional
 import nibabel as nib
 import numpy as np
 import scipy.ndimage as ndi
-from scipy.ndimage import label as ndi_label
 from skimage.filters import threshold_otsu
-from skimage.morphology import ball, binary_closing
+from skimage.morphology import ball, closing
 from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
+    find_mask,
     list_nifti_files,
+    load_volume,
+    run_nifti_dataset,
+    save_volume,
     strip_nifti_ext,
     validate_nifti_path,
+    warn_if_affine_differs,
 )
 
 logger = logging.getLogger("nidataset")
@@ -33,6 +37,7 @@ def swap_nifti_views(nii_path: str, output_path: str, source_view: str, target_v
        - Supports swaps between axial, coronal, and sagittal views.
        - Each swap applies the necessary axis permutation and 90-degree rotation.
        - The affine matrix is updated to reflect the new orientation.
+       - Voxel values and on-disk dtype are preserved exactly.
        - Input files must be 3D NIfTI images.
        - Output directory is created if it does not exist.
 
@@ -94,11 +99,9 @@ def swap_nifti_views(nii_path: str, output_path: str, source_view: str, target_v
     # create output dir if it does not exist
     ensure_dir(output_path)
 
-    # load the NIfTI file
-    nii_img = nib.load(nii_path)
-    nii_data = nii_img.get_fdata()
+    # load the NIfTI file, keeping the on-disk dtype
+    nii_img, nii_data = load_volume(nii_path)
     affine = nii_img.affine.copy()  # preserve transformation matrix
-    header = nii_img.header.copy()  # preserve original header
 
     # validate NIfTI data dimensions
     if nii_data.ndim != 3:
@@ -146,7 +149,7 @@ def swap_nifti_views(nii_path: str, output_path: str, source_view: str, target_v
     # exact integer affine. We recover it by pushing a flat index volume through the
     # identical relabeling and reading back where each output voxel originated.
     # ponytail: builds one extra int volume the size of the input; negligible vs the
-    #           float64 data already in memory.
+    #           data already in memory.
     flat_idx_swapped = np.rot90(
         np.transpose(np.arange(nii_data.size).reshape(nii_data.shape), new_axes),
         k=1,
@@ -171,19 +174,12 @@ def swap_nifti_views(nii_path: str, output_path: str, source_view: str, target_v
     new_affine[:3, 3] = affine[:3, :3] @ origin_src + affine[:3, 3]
     new_affine[3, :] = [0.0, 0.0, 0.0, 1.0]
 
-    # update header with new shape
-    new_header = header.copy()
-    new_header.set_data_shape(swapped_data.shape)
-
-    # create new NIfTI image with swapped data
-    swapped_img = nib.Nifti1Image(swapped_data, new_affine, header=new_header)
-
     # extract filename prefix
     prefix = strip_nifti_ext(os.path.basename(nii_path))
 
-    # save the swapped image
+    # save the swapped image, voxel values stored exactly
     swapped_filename = os.path.join(output_path, f"{prefix}_swapped_{source_view}_to_{target_view}.nii.gz")
-    nib.save(swapped_img, swapped_filename)
+    save_volume(swapped_data, new_affine, nii_img.header, swapped_filename)
 
     # debug logging
     logger.info(f"Input file: '{nii_path}' | Output path: '{output_path}'")
@@ -194,10 +190,19 @@ def swap_nifti_views(nii_path: str, output_path: str, source_view: str, target_v
     return swapped_filename
 
 
+def _find_boxes(
+    mask_data: np.ndarray, voxel_size: tuple, volume_threshold: float, mask_value: int
+) -> list[tuple[slice, ...]]:
+    """Slices enclosing each connected component of ``mask_value`` whose volume is >= ``volume_threshold``."""
+    labeled, _ = ndi.label(mask_data == mask_value)
+    volumes = np.bincount(labeled.ravel())[1:] * np.prod(voxel_size)
+    return [box for box, volume in zip(ndi.find_objects(labeled), volumes) if volume >= volume_threshold]
+
+
 def extract_bounding_boxes(
     mask_path: str,
     output_path: str,
-    voxel_size: tuple = (3.0, 3.0, 3.0),
+    voxel_size: Optional[tuple] = None,
     volume_threshold: float = 1000.0,
     mask_value: int = 1,
     debug: bool = False,
@@ -227,7 +232,8 @@ def extract_bounding_boxes(
 
     :param voxel_size:
         Physical voxel dimensions in millimeters, given as ``(sx, sy, sz)``.
-        Used to compute component volumes.
+        Used to compute component volumes. If ``None`` (default), the voxel
+        spacing stored in the file header is used.
 
     :param volume_threshold:
         Minimum physical volume (in mm³) required for a connected component
@@ -280,38 +286,16 @@ def extract_bounding_boxes(
     # extract filename prefix
     prefix = strip_nifti_ext(os.path.basename(mask_path))
 
-    # filter the mask to retain only the desired label
-    binary_mask = (mask_data == mask_value).astype(np.uint8)
-
-    # find connected components in the binary mask
-    labeled_components, num_components = ndi.label(binary_mask)
-
-    # initialize bounding box storage
-    bounding_boxes = []
-
-    # iterate over detected components
-    for label in tqdm(range(1, num_components + 1), desc=f"Processing {prefix} (Bounding Boxes)", unit="box"):
-        # compute volume of the connected component
-        component_volume_mm3 = np.sum(labeled_components == label) * np.prod(voxel_size)
-
-        # apply volume threshold filter
-        if component_volume_mm3 >= volume_threshold:
-            # get min/max coordinates of the bounding box
-            component_indices = np.argwhere(labeled_components == label)
-            min_coords = component_indices.min(axis=0)
-            max_coords = component_indices.max(axis=0)
-
-            # store bounding box
-            bounding_boxes.append((tuple(min_coords), tuple(max_coords)))
+    if voxel_size is None:
+        voxel_size = mask_img.header.get_zooms()[:3]
+    bounding_boxes = _find_boxes(mask_data, voxel_size, volume_threshold, mask_value)
 
     # create an empty image for the bounding box annotation
     bounding_box_image = np.zeros_like(mask_data, dtype=np.uint8)
 
     # draw bounding boxes on the new image
     for bbox in bounding_boxes:
-        min_x, min_y, min_z = bbox[0]
-        max_x, max_y, max_z = bbox[1]
-        bounding_box_image[min_x : max_x + 1, min_y : max_y + 1, min_z : max_z + 1] = 255
+        bounding_box_image[bbox] = 255
 
     # save the bounding box NIfTI file
     bbox_nifti = nib.Nifti1Image(bounding_box_image, mask_img.affine)
@@ -330,7 +314,7 @@ def extract_bounding_boxes(
 def extract_bounding_boxes_dataset(
     mask_folder: str,
     output_path: str,
-    voxel_size: tuple = (3.0, 3.0, 3.0),
+    voxel_size: Optional[tuple] = None,
     volume_threshold: float = 1000.0,
     mask_value: int = 1,
     save_stats: bool = True,
@@ -360,7 +344,8 @@ def extract_bounding_boxes_dataset(
 
     :param voxel_size:
         Physical voxel size in millimeters as ``(x, y, z)`` used to compute
-        connected component volumes.
+        connected component volumes. If ``None`` (default), each file's own
+        header spacing is used.
 
     :param volume_threshold:
         Minimum component volume (in mm³) required for a bounding box to be included.
@@ -420,15 +405,8 @@ def extract_bounding_boxes_dataset(
         try:
             mask_img = nib.load(mask_path)
             mask_data = mask_img.get_fdata()
-            binary_mask = (mask_data == mask_value).astype(np.uint8)
-            labeled_components, num_components = ndi_label(binary_mask)
-
-            # count valid bounding boxes based on volume threshold
-            num_bboxes = 0
-            for label in range(1, num_components + 1):
-                component_volume_mm3 = np.sum(labeled_components == label) * np.prod(voxel_size)
-                if component_volume_mm3 >= volume_threshold:
-                    num_bboxes += 1
+            zooms = mask_img.header.get_zooms()[:3] if voxel_size is None else voxel_size
+            num_bboxes = len(_find_boxes(mask_data, zooms, volume_threshold, mask_value))
 
             total_bounding_boxes += num_bboxes
             if save_stats:
@@ -500,7 +478,8 @@ def generate_brain_mask(
         If the input NIfTI file does not exist.
 
     :raises ValueError:
-        If the input file is not a 3D image or if the threshold tuple is invalid.
+        If the input file is not a 3D image, if the threshold tuple is invalid,
+        or if thresholding leaves no foreground voxel.
 
     Example
     -------
@@ -539,7 +518,10 @@ def generate_brain_mask(
         raise ValueError(f"Error: expected two threshold values, but got shape {len(threshold)}")
 
     # automatically determine threshold using Otsu if none provided
+    no_foreground = f"Error: thresholding left no foreground voxels in '{nii_path}'; cannot build a brain mask."
     if threshold is None:
+        if not np.any(nii_data > 0):
+            raise ValueError(no_foreground)
         otsu_thresh = threshold_otsu(nii_data[nii_data > 0])  # ignore background
         lower_bound = otsu_thresh * 0.5  # relax lower bound to capture soft tissue
         upper_bound = otsu_thresh * 2.0  # allow brighter regions
@@ -556,10 +538,12 @@ def generate_brain_mask(
     binary_mask_filled = ndi.binary_fill_holes(binary_mask)
 
     # apply morphological closing to refine the mask
-    brain_mask = binary_closing(binary_mask_filled, ball(closing_radius))
+    brain_mask = closing(binary_mask_filled, ball(closing_radius))
 
     # extract the largest connected component (assumed to be the brain)
-    labeled_mask, _num_components = ndi.label(brain_mask)
+    labeled_mask, num_components = ndi.label(brain_mask)
+    if num_components == 0:
+        raise ValueError(no_foreground)
     component_sizes = np.bincount(labeled_mask.ravel())
     largest_component_label = np.argmax(component_sizes[1:]) + 1  # ignore background label (0)
     brain_mask = labeled_mask == largest_component_label
@@ -673,6 +657,7 @@ def crop_and_pad(nii_path: str, output_path: str, target_shape: tuple = (128, 12
        - Applies centered cropping if the scan exceeds the target size.
        - Applies symmetric padding when the scan is smaller than the target size.
        - Affine and header information are updated to maintain correct orientation.
+       - Voxel values and on-disk dtype are preserved exactly.
        - Input scans must be 3D NIfTI images.
 
     :param nii_path:
@@ -718,11 +703,9 @@ def crop_and_pad(nii_path: str, output_path: str, target_shape: tuple = (128, 12
     # create output dir if it does not exists
     ensure_dir(output_path)
 
-    # load the CTA NIfTI file
-    nii_img = nib.load(nii_path)
-    nii_data = nii_img.get_fdata()
+    # load the CTA NIfTI file, keeping the on-disk dtype
+    nii_img, nii_data = load_volume(nii_path)
     affine = nii_img.affine.copy()  # preserve original transformation matrix
-    header = nii_img.header.copy()  # preserve original header
 
     # validate NIfTI data dimensions
     if nii_data.ndim != 3:
@@ -785,21 +768,17 @@ def crop_and_pad(nii_path: str, output_path: str, target_shape: tuple = (128, 12
     new_affine = affine.copy()
     new_affine[:3, 3] += np.dot(new_affine[:3, :3], crop_offset - pad_offset)
 
-    # adjust header
-    new_header_image = header.copy()
-    new_header_image.set_data_shape(padded_data.shape)
-
-    # create new NIfTI image with the transformed data
-    processed_image = nib.Nifti1Image(padded_data, new_affine, header=new_header_image)
-    processed_image.set_qform(new_affine)
-    processed_image.set_sform(new_affine)
+    # store the new affine in both qform and sform
+    header = nii_img.header.copy()
+    header.set_qform(new_affine)
+    header.set_sform(new_affine)
 
     # extract filename prefix
     prefix = strip_nifti_ext(os.path.basename(nii_path))
 
-    # save the processed image
+    # save the processed image, voxel values stored exactly
     processed_filename = os.path.join(output_path, f"{prefix}_cropped_padded.nii.gz")
-    nib.save(processed_image, processed_filename)
+    save_volume(padded_data, new_affine, header, processed_filename)
 
     # debug logging
     logger.info(f"Input File: '{nii_path}' | Output Path: '{output_path}'")
@@ -943,7 +922,8 @@ def generate_heatmap_volume(
        - Optionally normalizes the output to [0, 1] range.
        - Useful for creating probability maps, annotation overlays, or heat maps.
        - Output directory is created if it does not exist.
-       - The affine matrix from the first file is used for the output.
+       - The affine matrix from the first file is used for the output; a warning
+         is logged for files whose affine differs from it.
 
     :param nii_folder:
         Path to the directory containing input NIfTI files (``.nii.gz``).
@@ -1055,6 +1035,8 @@ def generate_heatmap_volume(
                     f"but file '{nii_file}' has shape {nii_data.shape}."
                 )
 
+            warn_if_affine_differs(reference_affine, nii_img.affine, nii_files[0], nii_file)
+
             # accumulate the volume
             accumulated_volume += nii_data
 
@@ -1120,3 +1102,200 @@ def generate_heatmap_volume(
     logger.debug(f"  Normalization enabled: {normalize}")
 
     return output_file
+
+
+def apply_mask(nii_path: str, mask_path: str, output_path: str, outside_value: float = 0.0, debug: bool = False) -> str:
+    """
+    Keeps the voxels of a volume where the mask is positive and sets all the others
+    to ``outside_value``. Saves:
+
+        <PREFIX>_masked.nii.gz
+
+    The input dtype is kept when ``outside_value`` fits in it, otherwise it is promoted.
+
+    :param nii_path:
+        Path to the input 3D NIfTI file.
+
+    :param mask_path:
+        Path to the 3D mask, with the same shape as the volume. Voxels ``> 0`` are kept.
+
+    :param output_path:
+        Directory where the masked volume will be saved.
+
+    :param outside_value:
+        Value written outside the mask.
+
+    :param debug:
+        If ``True``, logs the output path.
+
+    :returns:
+        Path to the saved masked NIfTI file.
+
+    :raises FileNotFoundError:
+        If an input file does not exist.
+
+    :raises ValueError:
+        If the volume is not 3D or the mask shape differs from the volume shape.
+
+    Example
+    -------
+    >>> from nidataset.volume import apply_mask
+    >>> apply_mask("scan.nii.gz", "scan_mask.nii.gz", "out/", outside_value=-1000)
+    """
+    img, data = load_volume(nii_path)
+    mask_img, mask = load_volume(mask_path)
+    if data.ndim != 3:
+        raise ValueError(f"Error: expected a 3D NIfTI file. Got shape '{data.shape}' instead.")
+    if data.shape != mask.shape:
+        raise ValueError(f"Shape mismatch: volume {data.shape} vs mask {mask.shape}.")
+    warn_if_affine_differs(img.affine, mask_img.affine, nii_path, mask_path)
+    ensure_dir(output_path)
+
+    dtype = data.dtype
+    if np.issubdtype(dtype, np.integer):
+        if not float(outside_value).is_integer():
+            dtype = np.result_type(dtype, np.float32)
+        elif not np.iinfo(dtype).min <= outside_value <= np.iinfo(dtype).max:
+            dtype = np.result_type(dtype, np.min_scalar_type(int(outside_value)))
+    masked = data.astype(dtype)  # astype copies
+    masked[~(mask > 0)] = outside_value
+
+    out_file = os.path.join(output_path, f"{strip_nifti_ext(os.path.basename(nii_path))}_masked.nii.gz")
+    save_volume(masked, img.affine, img.header, out_file)
+    if debug:
+        logger.info("Masked volume saved at: '%s'", out_file)
+    return out_file
+
+
+def apply_mask_dataset(
+    nii_folder: str, mask_folder: str, output_path: str, outside_value: float = 0.0, debug: bool = False
+) -> list[str]:
+    """
+    Applies :func:`apply_mask` to every NIfTI file in ``nii_folder``. The mask of each
+    scan is the file in ``mask_folder`` with the same name or named
+    ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a warning.
+
+    :param nii_folder:    Folder with the input volumes.
+    :param mask_folder:   Folder with the masks.
+    :param output_path:   Output directory.
+    :param outside_value: Value written outside the mask.
+    :param debug:         If ``True``, logs details.
+
+    :returns: List of output file paths.
+
+    :raises FileNotFoundError: If a folder does not exist or ``nii_folder`` has no NIfTI files.
+
+    Example
+    -------
+    >>> from nidataset.volume import apply_mask_dataset
+    >>> apply_mask_dataset("scans/", "masks/", "out/")
+    """
+    if not os.path.isdir(mask_folder):
+        raise FileNotFoundError(f"Error: the folder '{mask_folder}' does not exist.")
+
+    def _apply(nii_path: str, out_dir: str, debug: bool = False) -> str:
+        name = os.path.basename(nii_path)
+        mask_path = find_mask(mask_folder, name)
+        if mask_path is None:
+            raise FileNotFoundError(f"no matching mask in '{mask_folder}', skipping.")
+        return apply_mask(nii_path, mask_path, out_dir, outside_value=outside_value, debug=debug)
+
+    return run_nifti_dataset(_apply, nii_folder, output_path, desc="Applying masks", debug=debug)
+
+
+def remap_labels(
+    nii_path: str, output_path: str, mapping: Optional[dict] = None, binarize: bool = False, debug: bool = False
+) -> str:
+    """
+    Changes the label values of a segmentation volume. Saves:
+
+        <PREFIX>_remapped.nii.gz
+
+    All replacements of ``mapping`` happen at once, so ``{1: 2, 2: 1}`` swaps the two
+    labels. Labels not listed are left unchanged. The output uses the smallest integer
+    dtype that holds the result.
+
+    :param nii_path:
+        Path to the input 3D label volume.
+
+    :param output_path:
+        Directory where the remapped volume will be saved.
+
+    :param mapping:
+        ``{old: new}`` label values. Numeric strings are accepted (JSON keys).
+
+    :param binarize:
+        If ``True``, sets every value ``> 0`` to ``1`` (after ``mapping``) and the rest to ``0``.
+
+    :param debug:
+        If ``True``, logs the output path.
+
+    :returns:
+        Path to the saved NIfTI file.
+
+    :raises FileNotFoundError:
+        If the input file does not exist.
+
+    :raises ValueError:
+        If neither ``mapping`` nor ``binarize`` is given, the volume is not 3D, or the
+        volume or ``mapping`` contain non-integer values.
+
+    Example
+    -------
+    >>> from nidataset.volume import remap_labels
+    >>> remap_labels("seg.nii.gz", "out/", mapping={1: 2, 2: 1})
+    >>> remap_labels("seg.nii.gz", "out/", binarize=True)
+    """
+    if not mapping and not binarize:
+        raise ValueError("Error: provide a mapping, binarize=True, or both.")
+    pairs = [(float(old), float(new)) for old, new in (mapping or {}).items()]
+    if not all(value.is_integer() for pair in pairs for value in pair):
+        raise ValueError(f"Error: mapping labels must be integers. Got {mapping}.")
+
+    img, data = load_volume(nii_path)
+    if data.ndim != 3:
+        raise ValueError(f"Error: expected a 3D NIfTI file. Got shape '{data.shape}' instead.")
+    if not np.all(np.mod(data, 1) == 0):
+        raise ValueError(f"Error: '{nii_path}' has non-integer values; it is not a label volume.")
+    ensure_dir(output_path)
+
+    remapped = data.astype(np.int64)
+    for old, new in pairs:
+        remapped[data == old] = int(new)  # compare with the original: replacements are simultaneous
+    if binarize:
+        remapped = (remapped > 0).astype(np.uint8)
+    dtype = np.result_type(np.min_scalar_type(int(remapped.min())), np.min_scalar_type(int(remapped.max())))
+
+    out_file = os.path.join(output_path, f"{strip_nifti_ext(os.path.basename(nii_path))}_remapped.nii.gz")
+    save_volume(remapped.astype(dtype), img.affine, img.header, out_file)
+    if debug:
+        logger.info("Remapped volume saved at: '%s'", out_file)
+    return out_file
+
+
+def remap_labels_dataset(
+    nii_folder: str, output_path: str, mapping: Optional[dict] = None, binarize: bool = False, debug: bool = False
+) -> list[str]:
+    """
+    Applies :func:`remap_labels` to every NIfTI file in ``nii_folder``.
+
+    :returns: List of output file paths.
+
+    :raises ValueError: If neither ``mapping`` nor ``binarize`` is given.
+
+    Example
+    -------
+    >>> from nidataset.volume import remap_labels_dataset
+    >>> remap_labels_dataset("segs/", "out/", mapping={2: 1})
+    """
+    if not mapping and not binarize:
+        raise ValueError("Error: provide a mapping, binarize=True, or both.")
+    return run_nifti_dataset(
+        remap_labels,
+        nii_folder,
+        output_path,
+        desc="Remapping labels",
+        debug=debug,
+        mapping=mapping,
+        binarize=binarize,
+    )

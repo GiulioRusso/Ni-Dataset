@@ -14,6 +14,7 @@ import sys
 
 import nibabel as nib
 import numpy as np
+import pytest
 
 import nidataset as nid
 from nidataset.qc import (
@@ -21,6 +22,7 @@ from nidataset.qc import (
     OK,
     WARNING,
     QCConfig,
+    Report,
     check_dataset,
     check_pair,
     check_triple,
@@ -228,6 +230,69 @@ def test_report_json_roundtrips(tmp_path):
     data = json.loads(text)
     assert data["kind"] == "volume"
     assert "results" in data and isinstance(data["results"], list)
+
+
+# Broken inputs must be reported, not crash
+
+
+def _truncated(tmp_path, name):
+    """A real .nii.gz cut in half: the header loads, the voxel data does not."""
+    path = _save(tmp_path, name, np.random.rand(20, 20, 20).astype(np.float32))
+    with open(path, "rb") as f:
+        raw = f.read()
+    with open(path, "wb") as f:
+        f.write(raw[: len(raw) // 2])
+    return path
+
+
+def test_truncated_volume_reported(tmp_path):
+    rep = check_volume(_truncated(tmp_path, "cut.nii.gz"))
+    assert _status_of(rep, "readable_data") == ERROR
+
+
+def test_exactly_singular_affine_reported(tmp_path):
+    hdr = nib.Nifti1Header()
+    hdr.set_sform(np.diag([1.0, 1.0, 0.0, 1.0]), code=1)
+    path = _save(tmp_path, "flat.nii.gz", np.random.rand(8, 8, 8).astype(np.float32), None, hdr)
+    rep = check_volume(path)
+    assert _status_of(rep, "affine_nonsingular") == ERROR
+    assert rep.meta["orientation"] == "RA?"
+
+
+def test_pair_and_triple_report_corrupt_files(tmp_path):
+    cut = _truncated(tmp_path, "cut.nii.gz")
+    mask = _save(tmp_path, "mask.nii.gz", _block())
+    junk = tmp_path / "junk.nii.gz"
+    junk.write_bytes(b"not a nifti")
+    assert _status_of(check_pair(cut, mask), "readable_image") == ERROR
+    assert _status_of(check_pair(mask, str(junk)), "readable_mask") == ERROR
+    assert _status_of(check_triple(mask, mask, cut), "readable_annotation") == ERROR
+    with pytest.raises(FileNotFoundError):
+        check_pair(mask, str(tmp_path / "missing.nii.gz"))
+
+
+def test_dataset_csv_bad_rows_do_not_stop_the_run(tmp_path):
+    img = _save(tmp_path, "img.nii.gz", np.random.rand(20, 20, 20).astype(np.float32))
+    mask = _save(tmp_path, "mask.nii.gz", _block())
+    _truncated(tmp_path, "cut.nii.gz")
+    csv_path = tmp_path / "manifest.csv"
+    # Relative names resolve next to the CSV; rows 2-4 are missing, corrupt and short.
+    csv_path.write_text(f"image,mask\nimg.nii.gz,mask.nii.gz\nnope.nii.gz,mask.nii.gz\n{img},cut.nii.gz\n{mask}\n")
+    ds = check_dataset(str(csv_path))
+    assert [it.status for it in ds.items] == [OK, ERROR, ERROR, ERROR]
+    assert "Row 5" in ds.items[3].results[0].message
+
+    out = _run_cli([str(csv_path), "--strict", "--no-color", "--thumbnails", str(tmp_path / "thumbs")])
+    assert out.returncode == 1, out.stderr
+
+
+def test_json_has_no_nan(tmp_path):
+    rep = Report(target="x", kind="volume", meta={"spacing": (np.float32("nan"), 1.0)})
+    rep.add("a", ERROR, "m", np.array([np.inf, 2.0]))
+    data = json.loads(to_json(rep), parse_constant=lambda c: pytest.fail(f"invalid JSON constant {c}"))
+    assert data["meta"]["spacing"] == [None, 1.0]
+    assert data["results"][0]["value"] == [None, 2.0]
+    assert to_json({"v": float("nan")}, indent=None) == '{"v": null}'
 
 
 # Config

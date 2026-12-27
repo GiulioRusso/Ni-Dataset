@@ -14,10 +14,10 @@ overlay_mask_on_volume_dataset(
     nii_folder: str,
     mask_folder: str,
     output_path: str,
-    view: str = "axial",
+    view: str = 'axial',
     alpha: float = 0.4,
-    colormap: str = "jet",
-    output_format: str = "png",
+    colormap: str = 'jet',
+    output_format: str = 'png',
     debug: bool = False
 ) -> int
 ```
@@ -25,6 +25,8 @@ overlay_mask_on_volume_dataset(
 ## Overview
 
 This function batch-generates overlay images for an entire dataset. It matches NIfTI files by filename between the volume and mask folders, then generates per-slice overlay images for each matched pair using `overlay_mask_on_volume`. Each case's overlays are organized into a dedicated subdirectory.
+
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
 
 ## Parameters
 
@@ -60,11 +62,11 @@ output_path/
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
-- **Filename Matching**: Volumes and masks are matched by identical filename
+- **Filename Matching**: A mask matches when it has the scan's filename or is named `<PREFIX>_mask.nii.gz`
 - **Unmatched Files**: Volumes without a matching mask are skipped with a warning
 - **Error Handling**: Cases that fail to process are skipped
 - **Progress Display**: Shows a tqdm progress bar at the case level
@@ -83,6 +85,16 @@ total = overlay_mask_on_volume_dataset(
     output_path="dataset/overlays/"
 )
 print(f"Generated {total} overlay images")
+```
+
+![Lesion mask drawn over the scan](../../images/ops/overlay_mask_on_volume.png)
+
+*The same operation is applied to every file in the folder. The coloured regions are the mask.*
+
+Command line:
+
+```bash
+nii overlay scans/ out/ --mask masks/
 ```
 
 ### Custom Settings

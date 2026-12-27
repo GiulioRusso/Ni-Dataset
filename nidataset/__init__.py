@@ -21,6 +21,8 @@ from .preprocessing import (
     register_CTA_dataset,
     register_mask,
     register_mask_dataset,
+    resample_to_spacing,
+    resample_to_spacing_dataset,
     resampling,
     resampling_dataset,
     skull_CTA,
@@ -33,6 +35,8 @@ from .spatial import (
     crop_volume,
     flip_volume,
     flip_volume_dataset,
+    reorient,
+    reorient_dataset,
     rotate_volume,
     rotate_volume_dataset,
 )
@@ -40,8 +44,10 @@ from .transforms import (
     CT_WINDOW_PRESETS,
     apply_transform,
     dicom_to_nifti,
+    dicom_to_nifti_dataset,
     intensity_normalization,
     intensity_normalization_dataset,
+    list_dicom_series,
     nifti_to_dicom,
     nifti_to_numpy,
     numpy_to_nifti,
@@ -52,9 +58,11 @@ from .transforms import (
     windowing,
     windowing_dataset,
 )
-from .utility import dataset_annotations_info, dataset_images_info
+from .utility import dataset_annotations_info, dataset_images_info, volume_info
 from .visualization import create_slice_montage, overlay_mask_on_volume, overlay_mask_on_volume_dataset
 from .volume import (
+    apply_mask,
+    apply_mask_dataset,
     crop_and_pad,
     crop_and_pad_dataset,
     extract_bounding_boxes,
@@ -62,12 +70,16 @@ from .volume import (
     generate_brain_mask,
     generate_brain_mask_dataset,
     generate_heatmap_volume,
+    remap_labels,
+    remap_labels_dataset,
     swap_nifti_views,
 )
 
 __all__ = [
     "CT_WINDOW_PRESETS",
     "__version__",
+    "apply_mask",
+    "apply_mask_dataset",
     "apply_transform",
     "compare_volumes",
     "compare_volumes_dataset",
@@ -82,6 +94,7 @@ __all__ = [
     "dataset_annotations_info",
     "dataset_images_info",
     "dicom_to_nifti",
+    "dicom_to_nifti_dataset",
     "draw_2D_annotations",
     "draw_3D_boxes",
     "extract_annotations",
@@ -98,6 +111,7 @@ __all__ = [
     "generate_heatmap_volume",
     "intensity_normalization",
     "intensity_normalization_dataset",
+    "list_dicom_series",
     "mip",
     "mip_dataset",
     "nifti_to_dicom",
@@ -113,8 +127,14 @@ __all__ = [
     "register_annotation_dataset",
     "register_mask",
     "register_mask_dataset",
+    "remap_labels",
+    "remap_labels_dataset",
+    "reorient",
+    "reorient_dataset",
     "resample_to_reference",
     "resample_to_reference_dataset",
+    "resample_to_spacing",
+    "resample_to_spacing_dataset",
     "resampling",
     "resampling_dataset",
     "rescale_intensity",
@@ -126,6 +146,7 @@ __all__ = [
     "skull_CTA_dataset",
     "split_dataset",
     "swap_nifti_views",
+    "volume_info",
     "windowing",
     "windowing_dataset",
 ]

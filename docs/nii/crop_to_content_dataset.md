@@ -1,7 +1,7 @@
 ---
 title: crop_to_content_dataset
 parent: Quick Operations (nii)
-nav_order: 7
+nav_order: 8
 ---
 
 # `crop_to_content_dataset`
@@ -42,7 +42,7 @@ to process (including empty volumes) are skipped with a warning.
 
 | Exception           | Condition                                              |
 |---------------------|--------------------------------------------------------|
-| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` files   |
+| `FileNotFoundError` | Folder does not exist or contains no `.nii.gz` or `.nii` files   |
 
 ## Usage Notes
 
@@ -63,3 +63,6 @@ paths = crop_to_content_dataset(
 )
 print(f"Cropped {len(paths)} volumes")
 ```
+
+![Empty borders trimmed from a CT slice](../images/ops/crop_to_content.png)
+*Each file gets its own box.*

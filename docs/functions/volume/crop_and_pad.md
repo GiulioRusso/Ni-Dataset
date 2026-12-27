@@ -7,7 +7,7 @@ nav_order: 6
 
 # `crop_and_pad`
 
-Crop a medical volume to its non-zero bounding box, then pad or crop it to a uniform target shape while preserving spatial orientation.
+Crop a medical volume to the bounding box of its positive voxels, then pad or crop it to a uniform target shape while preserving spatial orientation.
 
 ```python
 crop_and_pad(
@@ -15,33 +15,38 @@ crop_and_pad(
     output_path: str,
     target_shape: tuple = (128, 128, 128),
     debug: bool = False
-) -> None
+) -> str
 ```
 
 ## Overview
 
 This function standardizes medical imaging volumes by removing empty space and ensuring consistent dimensions. The processing follows these steps:
 
-1. **Crop to bounding box**: Identifies and removes empty voxels around the non-zero region
+1. **Crop to bounding box**: Removes the empty voxels around the region with values above 0
 2. **Resize to target**: Applies symmetric padding if the volume is smaller than the target shape, or centered cropping if it's larger
 3. **Preserve orientation**: Maintains spatial alignment by updating the affine transformation matrix
 
 The output is saved with the suffix `_cropped_padded.nii.gz`.
 
-<br><img src="../images/crop-and-pad.png" width="100%"><br>
+<br><img src="../../images/crop-and-pad.png" width="100%"><br>
+
+Label values are preserved exactly, so it is safe on segmentation masks.
+
+Only voxels above 0 count as content, and padding is filled with 0. On raw CT in HU (air at -1000)
+this cuts dark tissue and pads with the value of water: apply a brain mask or `windowing` first.
 
 ## Parameters
 
 | Name           | Type    | Default           | Description                                                                                     |
 |----------------|---------|-------------------|-------------------------------------------------------------------------------------------------|
-| `nii_path`     | `str`   | *required*        | Path to the input volume in `.nii.gz` format.                                                  |
+| `nii_path`     | `str`   | *required*        | Path to the input volume in `.nii.gz` or `.nii` format.                                                  |
 | `output_path`  | `str`   | *required*        | Directory where the processed scan will be saved. Created automatically if it doesn't exist.   |
 | `target_shape` | `tuple` | `(128, 128, 128)` | Desired output shape `(X, Y, Z)` after cropping and padding.                                   |
 | `debug`        | `bool`  | `False`           | If `True`, prints detailed shape information and output file path to console.                  |
 
 ## Returns
 
-`None` – The function saves the processed volume to disk.
+`str` – Path to the saved file.
 
 ## Output File
 
@@ -58,7 +63,7 @@ where `<PREFIX>` is the original filename without the `.nii.gz` extension.
 | Exception            | Condition                                                    |
 |----------------------|--------------------------------------------------------------|
 | `FileNotFoundError`  | The input file does not exist                                |
-| `ValueError`         | The file is not in `.nii.gz` format                          |
+| `ValueError`         | The file is not in `.nii.gz` or `.nii` format                          |
 | `ValueError`         | The input file is not 3D (wrong number of dimensions)        |
 | `ValueError`         | The target shape is not 3D                                   |
 
@@ -75,7 +80,7 @@ The affine transformation matrix and NIfTI header are automatically updated to m
 
 ## Usage Notes
 
-- **Input Format**: Only `.nii.gz` files are accepted
+- **Input Format**: `.nii.gz` and `.nii` files are accepted
 - **3D Volumes Required**: Input must be a 3D NIfTI image
 - **Output Directory**: Automatically created if it doesn't exist
 - **Affine Preservation**: The spatial transformation matrix is adjusted to maintain anatomical alignment
@@ -95,6 +100,16 @@ crop_and_pad(
     target_shape=(128, 128, 128)
 )
 # Output: preprocessed/scan_001_cropped_padded.nii.gz
+```
+
+![Volume cropped to its content and padded to a target shape](../../images/ops/crop_and_pad.png)
+
+*The empty border shrinks and the shape becomes exactly the target.*
+
+Command line:
+
+```bash
+nii crop-pad scan.nii.gz out/ --size 128 128 128
 ```
 
 ### With Debug Information

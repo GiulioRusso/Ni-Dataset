@@ -3,20 +3,25 @@ import os
 import shutil
 import subprocess
 import tempfile
-from typing import Optional
+from typing import Optional, Union
 
 import nibabel as nib
 import numpy as np
 import SimpleITK as sitk
+from scipy import ndimage as ndi
 from scipy.ndimage import gaussian_filter
 from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
     list_nifti_files,
+    load_volume,
+    run_nifti_dataset,
+    save_volume,
     strip_nifti_ext,
     validate_nifti_path,
     validate_view,
+    warn_if_not_xyz,
 )
 
 logger = logging.getLogger("nidataset")
@@ -394,7 +399,9 @@ def mip(nii_path: str, output_path: str, window_size: int = 10, view: str = "axi
        - This is **not** a global projection. Each output slice is generated
          using a local sliding window centered around its index.
        - The input NIfTI must contain a single 3D volume (shape ``(X, Y, Z)``).
-       - The affine transformation of the input NIfTI is preserved.
+       - The affine transformation and on-disk dtype of the input NIfTI are preserved.
+       - A warning is logged if the array axes are not (left-right, front-back,
+         up-down), because ``view`` refers to array axes.
 
     :param nii_path:
         Path to the input ``.nii.gz`` file. Must contain a 3D CTA/CT volume.
@@ -450,10 +457,10 @@ def mip(nii_path: str, output_path: str, window_size: int = 10, view: str = "axi
     # create output dir if it does not exists
     ensure_dir(output_path)
 
-    # load the NIfTI file
-    nii_img = nib.load(nii_path)
-    nii_data = nii_img.get_fdata()
+    # load the NIfTI file (on-disk dtype)
+    nii_img, nii_data = load_volume(nii_path)
     affine = nii_img.affine  # preserve transformation matrix
+    warn_if_not_xyz(affine, nii_path)
 
     # validate NIfTI data dimensions
     if nii_data.ndim != 3:
@@ -490,12 +497,9 @@ def mip(nii_path: str, output_path: str, window_size: int = 10, view: str = "axi
             mip_result = np.max(subvolume, axis=0)
             mip_data[i, :, :] = mip_result
 
-    # create a new NIfTI image with the projected data
-    mip_image = nib.Nifti1Image(mip_data, affine)
-
     # save the new image to a file
     mip_filename = os.path.join(output_path, f"{prefix}_mip_{view}.nii.gz")
-    nib.save(mip_image, mip_filename)
+    save_volume(mip_data, affine, nii_img.header, mip_filename)
 
     logger.info("MIP saved at: %s", mip_filename)
 
@@ -628,7 +632,75 @@ def mip_dataset(
 # Resampling
 
 
-def resampling(nii_path: str, output_path: str, desired_volume: tuple, debug: bool = False) -> str:
+_INTERPOLATORS = {"bspline": sitk.sitkBSpline, "linear": sitk.sitkLinear, "nearest": sitk.sitkNearestNeighbor}
+
+
+def _check_interpolation(interpolation: str) -> None:
+    if interpolation not in _INTERPOLATORS:
+        raise ValueError(f"Error: interpolation must be one of {list(_INTERPOLATORS)}. Got '{interpolation}' instead.")
+
+
+def _check_spacing(spacing) -> np.ndarray:
+    values = np.asarray(spacing, dtype=float)
+    if values.ndim == 0:
+        values = np.repeat(values, 3)
+    if values.shape != (3,) or not np.all(np.isfinite(values) & (values > 0)):
+        raise ValueError(f"Error: spacing must be a positive number or three positive numbers. Got {spacing!r}.")
+    return values
+
+
+def _resample_file(nii_path: str, out_file: str, interpolation: str, size=None, spacing=None) -> str:
+    """
+    Resample *nii_path* to a grid given by *size* (field of view kept exactly) or by
+    *spacing* (kept exactly, size rounded), centred on the input field of view.
+    """
+    image = sitk.ReadImage(nii_path)
+    if image.GetDimension() != 3:
+        raise ValueError(f"Error: expected a 3D NIfTI file. Got {image.GetDimension()} dimensions instead.")
+    old_size = np.array(image.GetSize())
+    old_spacing = np.array(image.GetSpacing())
+
+    if size is None:
+        new_spacing = spacing
+        new_size = np.maximum(1, np.round(old_size * old_spacing / new_spacing)).astype(int)
+    else:
+        new_size = np.array(size, dtype=int)
+        new_spacing = old_spacing * old_size / new_size
+
+    # both grids share the same physical centre; origin is the centre of voxel 0
+    shift = ((old_size - 1) * old_spacing - (new_size - 1) * new_spacing) / 2
+    direction = np.array(image.GetDirection()).reshape(3, 3)
+    origin = np.array(image.GetOrigin()) + direction @ shift
+
+    values = sitk.GetArrayViewFromImage(image)
+    low, high = float(values.min()), float(values.max())
+
+    # interpolate in float64, so integer types are rounded below instead of truncated by ITK
+    resampled = sitk.Resample(
+        image,
+        new_size.tolist(),
+        sitk.Transform(),  # identity transform
+        _INTERPOLATORS[interpolation],
+        origin.tolist(),
+        new_spacing.tolist(),
+        image.GetDirection(),
+        low,
+        sitk.sitkFloat64,
+    )
+    data = np.clip(sitk.GetArrayFromImage(resampled), low, high)  # B-spline overshoots
+    if np.issubdtype(values.dtype, np.integer):
+        data = np.round(data)
+    result = sitk.GetImageFromArray(data.astype(values.dtype))
+    result.CopyInformation(resampled)
+    sitk.WriteImage(result, out_file)
+
+    logger.info("Resampled image saved at: '%s'", out_file)
+    return out_file
+
+
+def resampling(
+    nii_path: str, output_path: str, desired_volume: tuple, debug: bool = False, interpolation: str = "bspline"
+) -> str:
     """
     Resample a 3D NIfTI volume to a target spatial size while preserving its
     physical field of view.
@@ -642,8 +714,8 @@ def resampling(nii_path: str, output_path: str, desired_volume: tuple, debug: bo
     .. note::
        - Only 3D NIfTI files (shape ``(X, Y, Z)``) are supported.
        - The affine information (origin, spacing, direction) is recalculated
-         consistently using SimpleITK.
-       - B-spline interpolation is used for smooth resampling.
+         consistently using SimpleITK: the outer corners of the volume do not move.
+       - Values are clipped to the input intensity range and keep the input dtype.
 
     :param nii_path:
         Path to the input ``.nii.gz`` file containing a single 3D volume.
@@ -659,12 +731,17 @@ def resampling(nii_path: str, output_path: str, desired_volume: tuple, debug: bo
     :param debug:
         If ``True``, prints the location of the saved output.
 
+    :param interpolation:
+        ``"bspline"`` (default), ``"linear"`` or ``"nearest"``. Use ``"nearest"``
+        for masks and label maps: it never creates new values.
+
     :raises FileNotFoundError:
         If the input file does not exist.
 
     :raises ValueError:
-        If the file format is incorrect, the input volume is invalid, or
-        ``desired_volume`` does not contain three values.
+        If the file format is incorrect, the input volume is invalid,
+        ``desired_volume`` does not contain three values, or ``interpolation``
+        is unknown.
 
     Example
     -------
@@ -691,52 +768,23 @@ def resampling(nii_path: str, output_path: str, desired_volume: tuple, debug: bo
             f"Error: invalid desired_volume value. Expected three values. Got '{len(desired_volume)}' instead."
         )
 
+    _check_interpolation(interpolation)
+
     # create output dir if it does not exist
     ensure_dir(output_path)
 
-    # load the NIfTI file
-    image = sitk.ReadImage(nii_path)
-    original_spacing = np.array(image.GetSpacing())
-    original_size = np.array(image.GetSize())
-    # get original intensity range
-    stats = sitk.StatisticsImageFilter()
-    stats.Execute(image)
-    orig_min = stats.GetMinimum()
-    orig_max = stats.GetMaximum()
-
-    # compute new spacing to maintain the same field of view
-    new_spacing = original_spacing * (original_size / np.array(desired_volume))
-
-    # create resampling filter
-    resampled_img = sitk.Resample(
-        image,
-        desired_volume,
-        sitk.Transform(),  # identity transform
-        sitk.sitkBSpline,  # smooth interpolation
-        image.GetOrigin(),
-        new_spacing,
-        image.GetDirection(),
-        0,
-        image.GetPixelID(),
-    )
-
-    # clip resampled values to original intensity range
-    resampled_img = sitk.Clamp(resampled_img, lowerBound=orig_min, upperBound=orig_max)
-
-    # extract filename prefix
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     resampled_filename = os.path.join(output_path, f"{prefix}_resampled.nii.gz")
-
-    # save the resampled image
-    sitk.WriteImage(resampled_img, resampled_filename)
-
-    logger.info("Resampled image saved at: '%s'", resampled_filename)
-
-    return resampled_filename
+    return _resample_file(nii_path, resampled_filename, interpolation, size=desired_volume)
 
 
 def resampling_dataset(
-    nii_folder: str, output_path: str, desired_volume: tuple, saving_mode: str = "case", debug: bool = False
+    nii_folder: str,
+    output_path: str,
+    desired_volume: tuple,
+    saving_mode: str = "case",
+    debug: bool = False,
+    interpolation: str = "bspline",
 ) -> list:
     """
     Resample all 3D NIfTI files inside a dataset folder to a target volume size.
@@ -748,7 +796,7 @@ def resampling_dataset(
 
     .. note::
        - Only 3D ``.nii.gz`` files are processed.
-       - Uses B-spline interpolation for smooth volumetric resampling.
+       - Same geometry and value handling as :func:`resampling`.
        - The output directory structure depends on ``saving_mode``.
 
     :param nii_folder:
@@ -769,13 +817,16 @@ def resampling_dataset(
     :param debug:
         If ``True``, prints additional information after processing.
 
+    :param interpolation:
+        ``"bspline"`` (default), ``"linear"`` or ``"nearest"`` (masks and label maps).
+
     :raises FileNotFoundError:
         If the input dataset directory does not exist or contains no NIfTI
         files.
 
     :raises ValueError:
-        If ``desired_volume`` has an invalid size or ``saving_mode`` is not
-        ``"case"`` or ``"folder"``.
+        If ``desired_volume`` has an invalid size, ``saving_mode`` is not
+        ``"case"`` or ``"folder"``, or ``interpolation`` is unknown.
 
     Example
     -------
@@ -806,6 +857,7 @@ def resampling_dataset(
     # validate saving_mode
     if saving_mode not in ["case", "folder"]:
         raise ValueError("Error: saving_mode must be either 'case' or 'folder'.")
+    _check_interpolation(interpolation)
 
     # create output dir if it does not exist
     ensure_dir(output_path)
@@ -824,15 +876,101 @@ def resampling_dataset(
         if saving_mode == "case":
             case_output_dir = os.path.join(output_path, prefix)
             ensure_dir(case_output_dir)
-            result_path = resampling(nii_path, case_output_dir, desired_volume, debug=False)
+            result_path = resampling(nii_path, case_output_dir, desired_volume, False, interpolation)
         else:
-            result_path = resampling(nii_path, output_path, desired_volume, debug=False)
+            result_path = resampling(nii_path, output_path, desired_volume, False, interpolation)
 
         output_paths.append(result_path)
 
     logger.info("Resampling completed for all files in '%s'", nii_folder)
 
     return output_paths
+
+
+def resample_to_spacing(
+    nii_path: str,
+    output_path: str,
+    spacing: Union[float, tuple] = (1.0, 1.0, 1.0),
+    interpolation: str = "bspline",
+    debug: bool = False,
+) -> str:
+    """
+    Resample a 3D NIfTI volume to a target voxel spacing.
+
+    The output is saved as ``<PREFIX>_resampled_spacing.nii.gz``. Its spacing is
+    exactly the requested one; each axis has ``max(1, round(size * old / new))``
+    voxels and the new grid is centred on the input field of view.
+
+    :param nii_path:      Path to the input 3D NIfTI file.
+    :param output_path:   Directory for the output. Created if missing.
+    :param spacing:       Spacing in mm, in array-axis order, or a single number
+                          for isotropic voxels.
+    :param interpolation: ``"bspline"`` (default), ``"linear"`` or ``"nearest"``
+                          (masks and label maps).
+    :param debug:         If ``True``, logs details.
+
+    :returns: Path to the resampled file.
+
+    :raises FileNotFoundError: If the input file does not exist.
+    :raises ValueError: If the input is not a 3D NIfTI file, or ``spacing`` or
+        ``interpolation`` is invalid.
+
+    Example
+    -------
+    >>> resample_to_spacing("scan.nii.gz", "output/", spacing=1.0)
+    """
+    if debug:
+        logging.basicConfig(level=logging.DEBUG)
+        logger.setLevel(logging.DEBUG)
+
+    validate_nifti_path(nii_path)
+    new_spacing = _check_spacing(spacing)
+    _check_interpolation(interpolation)
+    ensure_dir(output_path)
+
+    prefix = strip_nifti_ext(os.path.basename(nii_path))
+    out_file = os.path.join(output_path, f"{prefix}_resampled_spacing.nii.gz")
+    return _resample_file(nii_path, out_file, interpolation, spacing=new_spacing)
+
+
+def resample_to_spacing_dataset(
+    nii_folder: str,
+    output_path: str,
+    spacing: Union[float, tuple] = (1.0, 1.0, 1.0),
+    interpolation: str = "bspline",
+    debug: bool = False,
+) -> list:
+    """
+    Apply :func:`resample_to_spacing` to every NIfTI file in a folder.
+
+    Outputs are saved directly in ``output_path``. Files that fail are logged and skipped.
+
+    :param nii_folder:    Folder containing 3D NIfTI files.
+    :param output_path:   Directory for the outputs. Created if missing.
+    :param spacing:       Spacing in mm, in array-axis order, or a single number.
+    :param interpolation: ``"bspline"`` (default), ``"linear"`` or ``"nearest"``.
+    :param debug:         If ``True``, logs details.
+
+    :returns: List of output paths.
+
+    :raises FileNotFoundError: If the folder does not exist or has no NIfTI files.
+    :raises ValueError: If ``spacing`` or ``interpolation`` is invalid.
+
+    Example
+    -------
+    >>> resample_to_spacing_dataset("scans/", "output/", spacing=(0.5, 0.5, 1.0))
+    """
+    _check_spacing(spacing)
+    _check_interpolation(interpolation)
+    return run_nifti_dataset(
+        resample_to_spacing,
+        nii_folder,
+        output_path,
+        "Resampling to spacing",
+        debug=debug,
+        spacing=spacing,
+        interpolation=interpolation,
+    )
 
 
 # Registration
@@ -855,6 +993,7 @@ def register_CTA(
     metric_sampling_percentage: float = 0.5,
     initial_transform=None,
     random_seed: Optional[int] = 42,
+    fill_value: Optional[float] = None,
 ) -> str:
     """
     Registers a CTA volume to a reference template using Mutual Information.
@@ -939,6 +1078,10 @@ def register_CTA(
         the same transform. ``None`` seeds from the wall clock (results then vary from
         run to run, the behaviour before 0.9.0). ``0`` is rejected: SimpleITK reads it
         as "use the wall clock", which would silently defeat the seed.
+
+    :param fill_value:
+        Value of the registered image outside the scan's field of view. ``None``
+        (default) uses the scan's minimum (air for CT in HU).
 
     :raises FileNotFoundError:
         If any input file does not exist.
@@ -1065,7 +1208,9 @@ def register_CTA(
     transformation = registration_method.Execute(template, image_gaussian)
 
     # save the registered images
-    image_registered = sitk.Resample(sitk.ReadImage(nii_path), template, transformation, sitk.sitkLinear, 0.0)
+    original = sitk.ReadImage(nii_path)
+    fill = float(sitk.GetArrayViewFromImage(original).min()) if fill_value is None else float(fill_value)
+    image_registered = sitk.Resample(original, template, transformation, sitk.sitkLinear, fill)
     sitk.WriteImage(image_registered, registered_folder)
 
     # save the transformation
@@ -1099,6 +1244,7 @@ def register_CTA_dataset(
     metric_sampling_percentage: float = 0.5,
     initial_transform=None,
     random_seed: Optional[int] = 42,
+    fill_value: Optional[float] = None,
 ) -> list:
     """
     Registers all CTA images in a dataset folder to a reference template using
@@ -1206,6 +1352,10 @@ def register_CTA_dataset(
         run to run, the behaviour before 0.9.0). ``0`` is rejected: SimpleITK reads it
         as "use the wall clock", which would silently defeat the seed.
 
+    :param fill_value:
+        Value of the registered image outside the scan's field of view. ``None``
+        (default) uses the scan's minimum (air for CT in HU).
+
     :raises FileNotFoundError:
         If ``nii_folder`` does not exist or contains no ``.nii.gz`` files.
 
@@ -1300,6 +1450,7 @@ def register_CTA_dataset(
                 metric_sampling_percentage,
                 initial_transform,
                 random_seed,
+                fill_value,
             )
             output_paths.append(result_path)
         else:  # saving_mode == "folder"
@@ -1324,6 +1475,7 @@ def register_CTA_dataset(
                 metric_sampling_percentage,
                 initial_transform,
                 random_seed,
+                fill_value,
             )
 
             # move registered image to registered folder
@@ -1613,7 +1765,7 @@ def register_mask_dataset(
     # iterate over mask files with progress bar
     for mask_file in tqdm(mask_files, desc="Processing masks", unit="mask"):
         # extract the filename prefix
-        prefix = strip_nifti_ext(os.path.basename(mask_file)).replace("_mask", "")
+        prefix = strip_nifti_ext(os.path.basename(mask_file)).removesuffix("_mask")
 
         # construct mask path
         mask_path = os.path.join(mask_folder, mask_file)
@@ -1677,8 +1829,9 @@ def register_annotation(
     This function propagates an annotation volume (typically a bounding-box mask)
     through a previously computed registration by resampling it into the space
     of a registered reference image. After transformation, it can either preserve
-    the exact deformed annotation or recompute a new tight, axis-aligned bounding
-    box enclosing the transformed region.
+    the exact deformed annotation or recompute tight, axis-aligned bounding
+    boxes: one per source lesion (26-connected component of each label value),
+    keeping its label value. Where boxes overlap, the smaller one wins.
 
     .. note::
        - The transformation must already exist (e.g. generated by ``register_CTA``)
@@ -1705,8 +1858,8 @@ def register_annotation(
         Path (including filename) where the transformed annotation will be saved.
 
     :param recalculate_bbox:
-        If ``True``, computes a new tight, axis-aligned bounding box around the
-        transformed region.
+        If ``True``, computes a tight, axis-aligned bounding box around each
+        transformed lesion.
         If ``False``, preserves the exact deformed annotation shape after
         transformation.
         Default: ``True``.
@@ -1791,45 +1944,61 @@ def register_annotation(
     )
 
     if recalculate_bbox:
-        # convert to numpy array for bbox calculation
-        transformed_array = sitk.GetArrayFromImage(transformed_annotation)
-
-        # find nonzero voxels
-        nonzero_coords = np.argwhere(transformed_array > 0)
-
-        # if annotation is empty after transformation, save empty mask
-        if nonzero_coords.size == 0:
-            sitk.WriteImage(transformed_annotation, output_path)
-            logger.warning("Transformed annotation is empty.")
-            logger.info("Registered annotation saved at: '%s'.", output_path)
-            return output_path
-
-        # find min and max indices for each axis
-        z_min, y_min, x_min = nonzero_coords.min(axis=0)
-        z_max, y_max, x_max = nonzero_coords.max(axis=0)
-
-        # create new mask with tight bounding box
-        new_annotation_array = np.zeros_like(transformed_array, dtype=np.uint8)
-        new_annotation_array[z_min : z_max + 1, y_min : y_max + 1, x_min : x_max + 1] = 1
-
-        # convert back to SimpleITK
-        final_annotation = sitk.GetImageFromArray(new_annotation_array)
-        final_annotation.CopyInformation(reference_image)
-
-        # save the new bounding box
-        sitk.WriteImage(final_annotation, output_path)
-
-        logger.debug("Bounding box recalculated:")
-        logger.debug("  Original bbox size: %d voxels", nonzero_coords.shape[0])
-        logger.debug("  New bbox: [%d:%d, %d:%d, %d:%d]", x_min, x_max, y_min, y_max, z_min, z_max)
-        logger.info("Registered annotation saved at: '%s'.", output_path)
+        _write_lesion_boxes(annotation_path, transformation, reference_image, output_path)
     else:
         # save the deformed annotation without recalculation
         sitk.WriteImage(transformed_annotation, output_path)
 
-        logger.info("Registered annotation saved at: '%s'.", output_path)
+    logger.info("Registered annotation saved at: '%s'.", output_path)
 
     return output_path
+
+
+def _write_lesion_boxes(annotation_path: str, transformation, reference_image, output_path: str) -> None:
+    """
+    One tight box per source lesion (26-connected component of one label value),
+    painted with that label value on the reference grid.
+    """
+    annotation = sitk.ReadImage(annotation_path)
+    source = sitk.GetArrayFromImage(annotation)
+
+    components = np.zeros(source.shape, dtype=np.int32)
+    values: list = []  # values[i] is the label of component i + 1
+    for value in np.unique(source[source > 0]):
+        labelled, count = ndi.label(source == value, structure=np.ones((3, 3, 3)))
+        components[labelled > 0] = labelled[labelled > 0] + len(values)
+        values += [value] * count
+
+    component_image = sitk.GetImageFromArray(components)
+    component_image.CopyInformation(annotation)
+    moved = sitk.GetArrayFromImage(
+        sitk.Resample(component_image, reference_image, transformation, sitk.sitkNearestNeighbor, 0.0)
+    )
+
+    top = max(values, default=1)
+    if any(v != int(v) for v in values):
+        dtype = np.float32
+    else:
+        dtype = np.uint8 if top <= 255 else np.uint16 if top <= 65535 else np.int32
+    boxes = np.zeros(moved.shape, dtype=dtype)
+
+    found = ndi.find_objects(moved, max_label=len(values)) if values else []
+    lost = sum(box is None for box in found)
+    if lost:
+        logger.warning("%d lesion(s) of '%s' fall outside the registered grid.", lost, annotation_path)
+    if lost == len(values):
+        logger.warning("Transformed annotation is empty.")
+
+    # largest first, so a small box overlapping a big one stays visible
+    present = [(box, value) for box, value in zip(found, values) if box is not None]
+    present.sort(key=lambda item: -np.prod([s.stop - s.start for s in item[0]]))
+    for box, value in present:
+        boxes[box] = value
+        logger.debug("  Box of label %s: %s", value, box[::-1])
+
+    result = sitk.GetImageFromArray(boxes)
+    result.CopyInformation(reference_image)
+    sitk.WriteImage(result, output_path)
 
 
 def register_annotation_dataset(
@@ -1972,7 +2141,7 @@ def register_annotation_dataset(
     # iterate over annotation files with progress bar
     for annotation_file in tqdm(annotation_files, desc="Processing annotations", unit="annotation"):
         # extract the filename prefix
-        prefix = strip_nifti_ext(os.path.basename(annotation_file)).replace("_bbox", "")
+        prefix = strip_nifti_ext(os.path.basename(annotation_file)).removesuffix("_bbox")
 
         # construct annotation path
         annotation_path = os.path.join(annotation_folder, annotation_file)
