@@ -42,13 +42,12 @@ dev = [
     "ruff>=0.1.0",
 ]
 # Optional: enables YAML config files for `nii run pipeline.yaml` and
-# `niqc --config qc.yaml`. JSON configs work with no extra dependency.
+# `nii qc --config qc.yaml`. JSON configs work with no extra dependency.
 yaml = [
     "PyYAML>=6.0",
 ]
 
 [project.scripts]
-niqc = "nidataset.qc.cli:main"
 nii = "nidataset.cli:main"
 
 [project.urls]

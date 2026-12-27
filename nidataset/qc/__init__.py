@@ -27,7 +27,7 @@ Whole dataset + custom thresholds:
 >>> ds = nid.qc.check_dataset("scans/", config=cfg)
 >>> ds.distributions["orientation"]   # e.g. {'RAS': 287, 'LAS': 13}
 
-The CLI ``niqc`` wraps the same functions; see ``niqc --help``.
+The CLI ``nii qc`` wraps the same functions; see ``nii qc --help``.
 """
 
 from .checks import check_volume

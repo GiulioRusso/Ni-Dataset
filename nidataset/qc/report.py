@@ -4,7 +4,7 @@ Report data model for the nidataset quality-control module.
 Every check produces a :class:`CheckResult` (``ok`` / ``warning`` / ``error`` +
 message + observed value). Results are grouped into reports that know their own
 worst status and serialize cleanly to plain ``dict`` / JSON, so the same objects
-power both the Python API and the ``niqc`` CLI.
+power both the Python API and the ``nii qc`` CLI.
 """
 
 from __future__ import annotations

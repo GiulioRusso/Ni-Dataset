@@ -20,6 +20,6 @@ is a subsection with one page per function.
 | [Visualization](visualization/) | `visualization` | Mask overlays and slice montages. |
 | [Volume](volume/) | `volume` | View swapping, bounding boxes, brain masks, crop/pad, heatmaps, masking, label remapping. |
 
-Related sections: [Quality Control (`niqc`)](../qc/) validates datasets;
+Related sections: [Quality Control (`nii qc`)](../qc/) validates datasets;
 [Quick Operations (`nii`)](../nii/) applies fast geometric / conversion edits from
 the shell.

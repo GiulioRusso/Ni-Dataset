@@ -36,12 +36,16 @@ These change the results of existing workflows. Check them before rerunning.
 - `nii` folder commands exit `1` when some files failed or were skipped.
 - A pipeline step that produces no outputs now fails.
 
+### Removed
+- The `niqc` command. Use `nii qc`: same options, output and exit codes.
+
 ### Added
 - `nii` commands: `info`, `reorient`, `window`, `normalize`, `resample`, `resample-to`,
   `apply-transform`, `crop-pad`, `apply-mask`, `remap-labels`, `brain-mask`, `bbox`,
   `stats`, `compare`, `split`, `slices`, `annotations`, `mip`, `overlay`, `skull-strip`,
   `register`, `register-mask`, `register-annotation`, `to-numpy`, `from-numpy`;
   `from-dicom` gains `--series-uid`, `--all` and `--list`.
+- `nii qc`: quality control from the main command, replacing `niqc`.
 - Functions: `volume_info`, `reorient`, `reorient_dataset`, `resample_to_spacing`,
   `resample_to_spacing_dataset`, `list_dicom_series`, `dicom_to_nifti_dataset`,
   `apply_mask`, `apply_mask_dataset`, `remap_labels`, `remap_labels_dataset`.

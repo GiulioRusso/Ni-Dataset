@@ -8,7 +8,7 @@ exists, PATH may be a single file or a folder. Commands print the output
 path(s) they wrote, or JSON.
 
 Exit codes: ``0`` success, ``1`` a folder run processed fewer files than it
-found, ``2`` usage / runtime error.
+found, ``2`` usage / runtime error. ``nii qc`` returns ``1`` only with ``--strict``.
 """
 
 from __future__ import annotations
@@ -68,6 +68,9 @@ def _label_pair(text: str) -> tuple[str, str]:
 
 _EXAMPLES = """\
 examples:
+  quality control
+    nii qc scans/ --strict
+    nii qc --pair scan.nii.gz mask.nii.gz
   inspect and analyse
     nii info scans/
     nii stats scan.nii.gz --mask mask.nii.gz
@@ -112,6 +115,7 @@ examples:
 
 def _build_parser() -> argparse.ArgumentParser:
     from .analysis import _METRICS
+    from .qc.cli import add_arguments as add_qc_arguments
 
     p = argparse.ArgumentParser(
         prog="nii",
@@ -344,6 +348,10 @@ def _build_parser() -> argparse.ArgumentParser:
     add_io(sp, path_help=".npy or .npz file.")
     sp.add_argument("--reference", required=True, help="NIfTI providing affine and header.")
 
+    sp = sub.add_parser("qc", help="Quality control of a file, folder, pair or CSV manifest.")
+    add_qc_arguments(sp)
+    sp.set_defaults(qc_parser=sp)
+
     sp = sub.add_parser("run", help="Run a YAML/JSON pipeline config (see nidataset.pipeline).")
     sp.add_argument("config", help="Pipeline file (.yaml/.yml needs PyYAML; .json works as is).")
     sp.add_argument(
@@ -370,6 +378,10 @@ def main(argv: list[str] | None = None) -> int:
     from .qc.report import to_json
 
     args = _build_parser().parse_args(argv)
+    if args.command == "qc":
+        from .qc.cli import run as run_qc
+
+        return run_qc(args, args.qc_parser)
     found = None  # files a folder run had to process; fewer outputs means exit 1
     done = None  # files processed, when it is not simply len(outs)
 

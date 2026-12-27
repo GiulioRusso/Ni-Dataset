@@ -21,15 +21,15 @@ The module is exposed two ways, both first-class:
 
 - **Python API** — `nid.qc.<function>(...)`, each returning an inspectable,
   JSON-serializable report.
-- **CLI** — the `niqc` command (installed as a `pyproject.toml` entry point).
+- **CLI** — the `nii qc` command.
 
-![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+![nii qc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
 *Green border: all checks passed. Orange border: an error; the text under each image says why.*
 
 A corrupt or truncated file is reported as an error, not raised:
 
 ```bash
-niqc truncated.nii.gz
+nii qc truncated.nii.gz
 # x readable_data: Failed to read voxel data: Compressed file ended before ...
 ```
 
@@ -43,7 +43,7 @@ niqc truncated.nii.gz
 | [`check_dataset`](check_dataset.md) | Per-item checks + cross-dataset distributions over a folder/CSV. |
 | [`thumbnail_grid`](thumbnail_grid.md) | PNG grid of central orthogonal slices with mask/annotation overlay. |
 | [`QCConfig`](qcconfig.md)           | User-overridable thresholds for every check. |
-| [`niqc` CLI](cli.md)                | Command-line wrapper with `--strict`, `--json`, `--thumbnails`, `--config`. |
+| [`nii qc`](cli.md)                  | Command-line wrapper with `--strict`, `--json`, `--thumbnails`, `--config`. |
 
 ## Quick start
 
@@ -60,7 +60,7 @@ rep = nid.qc.check_triple("ct.nii.gz", "brain.nii.gz", "lesion.nii.gz")
 ```
 
 ```bash
-niqc scans/ --strict --json report.json
+nii qc scans/ --strict --json report.json
 ```
 
 ## Report objects
@@ -75,7 +75,7 @@ niqc scans/ --strict --json report.json
 ## Severity & exit codes
 
 `ok` = passed, `warning` = suspicious but possibly intentional, `error` = almost
-certainly corrupts training. `niqc --strict` returns exit code **1** only when an
+certainly corrupts training. `nii qc --strict` returns exit code **1** only when an
 `error` is present (warnings never fail the build), **2** on usage/IO errors,
 **0** otherwise. Full rationale and default thresholds are in
 [`QC_DESIGN.md`](https://github.com/GiulioRusso/Ni-Dataset/blob/main/docs/QC_DESIGN.md).

@@ -1,4 +1,4 @@
-# Example QCConfig for `niqc --config qc.example.yaml`.
+# Example QCConfig for `nii qc --config qc.example.yaml`.
 # Every value is optional; omitted keys keep their default. Defaults are generic
 # (no CT/MR assumptions). YAML configs need the optional `pyyaml` extra
 # (`pip install nidataset[yaml]`); a .json config works with no extra dependency.

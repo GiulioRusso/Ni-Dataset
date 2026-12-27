@@ -75,4 +75,4 @@ specs = [{"image": p} for p in ["a.nii.gz", "b.nii.gz", "c.nii.gz"]]
 thumbnail_grid(specs, "qc/overview.png")
 ```
 
-From the CLI, the same grid is produced with `niqc <path> --thumbnails DIR`.
+From the CLI, the same grid is produced with `nii qc <path> --thumbnails DIR`.

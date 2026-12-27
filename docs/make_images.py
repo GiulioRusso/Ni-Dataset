@@ -42,7 +42,6 @@ from PIL import Image  # noqa: E402
 
 import nidataset as nid  # noqa: E402
 from nidataset import cli as nii_cli  # noqa: E402
-from nidataset.qc import cli as qc_cli  # noqa: E402
 
 OUT = os.path.join(ROOT, "docs", "images", "ops")
 INK, GREY = "#222222", "#555555"
@@ -240,11 +239,11 @@ def fit(fig, text, max_w, max_h=None):
 
 
 def check_command(command):
-    """Fail if a displayed ``nii`` / ``niqc`` line is not accepted by the real parser."""
+    """Fail if a displayed ``nii`` line is not accepted by the real parser."""
     for line in command.replace("\\\n", " ").split("\n"):
         words = shlex.split(line, comments=True)
-        if words[:1] in (["nii"], ["niqc"]):
-            parser = nii_cli._build_parser() if words[0] == "nii" else qc_cli._build_parser()
+        if words[:1] == ["nii"]:
+            parser = nii_cli._build_parser()
             try:
                 parser.parse_args(words[1:])
             except SystemExit:
@@ -1340,7 +1339,7 @@ def qc_check_volume():
     with open(os.path.join(folder, "truncated.nii.gz"), "wb") as fh:
         fh.write(raw[: len(raw) // 2])
     config = nid.qc.QCConfig(expected_orientation="RAS", isotropy_tol=1.0)
-    f = Figure("niqc file.nii.gz --config qc.json      # qc.json: expected_orientation = RAS", 4, height=4.2, arrows=[])
+    f = Figure("nii qc file.nii.gz --config qc.json      # qc.json: expected_orientation = RAS", 4, height=4.2, arrows=[])
     for i, name in enumerate(["good", "flipped", "nan", "truncated"]):
         path = os.path.join(folder, f"{name}.nii.gz")
         report = nid.qc.check_volume(path, config)

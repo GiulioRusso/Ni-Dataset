@@ -66,7 +66,7 @@ carries `shape`, `ndim`, `dtype`, `orientation`, `spacing`, `intensity` and
 
 (A corrupt or truncated file is reported as a `readable` or `readable_data` **error**, not raised.)
 
-![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+![nii qc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
 *Green border: all checks passed. Orange border: an error; the text under each image says why.*
 
 ## Examples

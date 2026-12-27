@@ -54,7 +54,7 @@ A missing or corrupt file, or a row with too few columns, becomes an `error` rep
 that item (`readable`, `readable_data`, `readable_image`, `readable_mask`,
 `readable_annotation` or `manifest_row`). The other items are still checked.
 
-![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+![nii qc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
 *Green border: all checks passed. Orange border: an error; the text under each image says why.*
 
 ## Parameters

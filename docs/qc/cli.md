@@ -1,17 +1,17 @@
 ---
-title: niqc CLI
+title: nii qc
 parent: Quality Control (qc)
 nav_order: 7
 ---
 
-# `niqc` — command-line interface
+# `nii qc` — quality control from the shell
 
-Installed as a `pyproject.toml` entry point. Wraps the same functions as the
+Wraps the same functions as the
 Python API and auto-detects whether the target is a single file, a folder, or a
 CSV manifest of pairs/triples.
 
 ```bash
-niqc PATH [options]
+nii qc PATH [options]
 ```
 
 ## Arguments & options
@@ -48,32 +48,32 @@ CSV's folder. `--json` output is always valid JSON: NaN and infinity are written
 | `1` | `--strict` given and at least one `error` result was found. |
 | `2` | Usage error, bad path, or unreadable config. |
 
-This makes `niqc --strict` a clean CI / pre-commit gate before a training run:
+This makes `nii qc --strict` a clean CI / pre-commit gate before a training run:
 warnings inform without failing, only genuine corruption blocks the pipeline.
 
-![niqc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+![nii qc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
 *Green border: all checks passed. Orange border: an error; the text under each image says why.*
 
 ## Examples
 
 ```bash
 # Single volume, coloured report
-niqc scan.nii.gz
+nii qc scan.nii.gz
 
 # Folder, fail CI on any error
-niqc scans/ --strict
+nii qc scans/ --strict
 
 # CSV manifest of triples -> JSON report for a dataset card / pipeline
-niqc triples.csv --json report.json
+nii qc triples.csv --json report.json
 
 # Explicit image <-> mask coherence
-niqc --pair ct.nii.gz brain.nii.gz
+nii qc --pair ct.nii.gz brain.nii.gz
 
 # Triple + visual overlay thumbnails
-niqc --triple ct.nii.gz brain.nii.gz lesion.nii.gz --thumbnails qc/
+nii qc --triple ct.nii.gz brain.nii.gz lesion.nii.gz --thumbnails qc/
 
 # Custom thresholds
-niqc scans/ --config qc.yaml
+nii qc scans/ --config qc.yaml
 ```
 
 ### Pre-commit / CI snippet
@@ -81,5 +81,5 @@ niqc scans/ --config qc.yaml
 ```yaml
 # fail the pipeline before training if the dataset has geometric errors
 - name: Dataset QC
-  run: niqc data/train/ --strict --json qc_report.json
+  run: nii qc data/train/ --strict --json qc_report.json
 ```

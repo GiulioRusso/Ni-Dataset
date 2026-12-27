@@ -7,11 +7,11 @@ has_children: true
 # ⚡ Quick Operations (`nii`)
 
 Fast, everyday NIfTI edits — the kind you would otherwise open a Python REPL for —
-available both as a Python API and as the **`nii`** shell command (installed as a
-`pyproject.toml` entry point, alongside `niqc`).
+available both as a Python API and as the **`nii`** shell command (installed with
+the package).
 
-Where `niqc` answers *"is this dataset trustworthy?"*, `nii` **changes** volumes:
-it is the shell front-end for the geometric and conversion helpers.
+`nii qc` answers *"is this dataset trustworthy?"* ([Quality Control](../qc/index.md));
+the other commands inspect or change volumes.
 
 ## Commands
 

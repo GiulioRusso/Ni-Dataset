@@ -84,12 +84,12 @@ profile (IDEs often don't). Paths with spaces are fine: FSL works in a temp dir.
 
 QC catches silent dataset bugs (wrong orientation, shifted masks, NaN, anisotropic
 spacing) before they poison training. In a pipeline, use the `qc_volume` /
-`qc_dataset` steps; standalone, use `niqc` or the Python API.
+`qc_dataset` steps; standalone, use `nii qc` or the Python API.
 
 ### Single volume
 
 ```bash
-niqc data/images/case01.nii.gz
+nii qc data/images/case01.nii.gz
 ```
 
 ```python
@@ -104,7 +104,7 @@ for issue in report.issues():
 ### Dataset folder (cross-file coherence)
 
 ```bash
-niqc data/images --json qc_dataset.json
+nii qc data/images --json qc_dataset.json
 ```
 
 ```python
@@ -121,8 +121,8 @@ A mask shifted 3 mm in world space with matching shape never crashes, it just
 poisons training.
 
 ```bash
-niqc --pair data/images/case01.nii.gz data/masks/case01_mask.nii.gz
-niqc --triple ct.nii.gz brain.nii.gz lesion.nii.gz --thumbnails qc/
+nii qc --pair data/images/case01.nii.gz data/masks/case01_mask.nii.gz
+nii qc --triple ct.nii.gz brain.nii.gz lesion.nii.gz --thumbnails qc/
 ```
 
 ```python
@@ -163,14 +163,14 @@ print(nid.qc.check_volume("bad.nii.gz").issues())  # finite_values: 1 NaN ...
 ```
 
 ```bash
-niqc scans/ --config qc.json
+nii qc scans/ --config qc.json
 ```
 
 or in a pipeline step: `config_path: qc.json`; or `nid.qc.QCConfig.load("qc.json")`.
 
 ### CI
 
-`niqc scans/ --strict` exits `1` if any check is an error (`0` otherwise, `2` on
+`nii qc scans/ --strict` exits `1` if any check is an error (`0` otherwise, `2` on
 usage errors). `nii run` exits `2` on an invalid config or a failed step. Other `nii`
 folder commands exit `1` when some files failed or were skipped.
 

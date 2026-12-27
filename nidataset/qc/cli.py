@@ -1,5 +1,5 @@
 """
-``niqc`` — command-line entry point for nidataset quality control.
+``nii qc`` — quality control from the command line.
 
 Wraps the same functions as the Python API. Auto-detects whether PATH is a single
 NIfTI file, a folder, or a ``.csv`` manifest of pairs/triples, and prints a
@@ -84,20 +84,18 @@ def _specs_from_reports(items: list[Report]) -> list[dict[str, str | None]]:
     return specs
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="niqc",
-        description="Quality control for NIfTI datasets (geometry, data, image/mask/annotation coherence).",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "examples:\n"
-            "  niqc scan.nii.gz                       # single volume\n"
-            "  niqc scans/ --strict                   # folder, fail CI on any error\n"
-            "  niqc triples.csv --json report.json    # CSV manifest -> JSON report\n"
-            "  niqc --pair ct.nii.gz brain.nii.gz     # image<->mask coherence\n"
-            "  niqc --triple ct.nii.gz brain.nii.gz lesion.nii.gz --thumbnails qc/\n"
-            "  niqc scans/ --config qc.yaml           # custom thresholds\n"
-        ),
+def add_arguments(p: argparse.ArgumentParser) -> None:
+    """Set up *p* as the ``nii qc`` parser."""
+    p.formatter_class = argparse.RawDescriptionHelpFormatter
+    p.description = "Quality control for NIfTI datasets (geometry, data, image/mask/annotation coherence)."
+    p.epilog = (
+        "examples:\n"
+        "  %(prog)s scan.nii.gz                       # single volume\n"
+        "  %(prog)s scans/ --strict                   # folder, fail CI on any error\n"
+        "  %(prog)s triples.csv --json report.json    # CSV manifest -> JSON report\n"
+        "  %(prog)s --pair ct.nii.gz brain.nii.gz     # image<->mask coherence\n"
+        "  %(prog)s --triple ct.nii.gz brain.nii.gz lesion.nii.gz --thumbnails qc/\n"
+        "  %(prog)s scans/ --config qc.yaml           # custom thresholds\n"
     )
     p.add_argument("path", nargs="?", help="NIfTI file, folder, or .csv manifest of pairs/triples.")
     p.add_argument("--pair", nargs=2, metavar=("IMG", "MASK"), help="Explicit image/mask pair.")
@@ -116,18 +114,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--thumbnails", metavar="DIR", help="Write a PNG thumbnail grid into DIR.")
     p.add_argument("--verbose", "-v", action="store_true", help="Show every check, not just issues.")
     p.add_argument("--no-color", action="store_true", help="Disable coloured output.")
-    return p
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run the ``niqc`` CLI. Returns the process exit code."""
+def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Run QC on parsed arguments. Returns the process exit code."""
     # Imported here so check functions don't pull the CLI at module import.
     from .checks import check_volume
     from .dataset import check_dataset
     from .pairs import check_pair, check_triple
-
-    parser = _build_parser()
-    args = parser.parse_args(argv)
 
     if not args.path and not args.pair and not args.triple:
         parser.error("provide a PATH, or --pair IMG MASK, or --triple IMG MASK ANN.")
@@ -188,7 +182,3 @@ def main(argv: list[str] | None = None) -> int:
     if args.strict and result.status == ERROR:
         return 1
     return 0
-
-
-if __name__ == "__main__":  # pragma: no cover
-    sys.exit(main())

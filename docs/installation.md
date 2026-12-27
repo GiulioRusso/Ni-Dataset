@@ -21,7 +21,7 @@ import nidataset as nid
 
 | Extra | Install | Enables |
 |-------|---------|---------|
-| `yaml` | `pip install "nidataset[yaml]"` | YAML configs for [`nii run`](pipeline/index.md) and `niqc --config`. JSON configs work without it. |
+| `yaml` | `pip install "nidataset[yaml]"` | YAML configs for [`nii run`](pipeline/index.md) and `nii qc --config`. JSON configs work without it. |
 | `dev` | `pip install -e ".[dev]"` (from a clone) | `pytest`, `pytest-cov`, `ruff` for development. |
 
 The full dependency list lives in [`pyproject.toml`](https://github.com/GiulioRusso/Ni-Dataset/blob/main/pyproject.toml).
@@ -39,7 +39,6 @@ The full dependency list lives in [`pyproject.toml`](https://github.com/GiulioRu
 
 ## Command-line tools
 
-Installing the package also installs two commands:
-
-- `nii` — single operations on files or folders, and pipelines ([docs](nii/cli.md)).
-- `niqc` — quality control ([docs](qc/cli.md)).
+Installing the package also installs the `nii` command: single operations on files or
+folders ([docs](nii/cli.md)), quality control with `nii qc` ([docs](qc/cli.md)) and
+pipelines with `nii run` ([docs](pipeline/index.md)).

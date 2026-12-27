@@ -3,11 +3,11 @@
   <!-- headline -->
   <center><h1><img align="center" src="https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/logo.png" width=100px> NIfTI Dataset Management</h1></center>
 
-  <a href="https://pypi.org/project/nidataset/"><img src="https://img.shields.io/pypi/v/nidataset.svg" alt="PyPI version"></a>
-  <a href="https://pypi.org/project/nidataset/"><img src="https://img.shields.io/pypi/pyversions/nidataset.svg" alt="Python versions"></a>
-  <a href="https://github.com/GiulioRusso/Ni-Dataset/actions/workflows/ci.yml"><img src="https://github.com/GiulioRusso/Ni-Dataset/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/GiulioRusso/Ni-Dataset/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-%E2%89%A570%25-brightgreen" alt="Coverage (CI gate)"></a>
-  <a href="https://github.com/GiulioRusso/Ni-Dataset/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/nidataset.svg" alt="License"></a>
+  <a href="https://pypi.org/project/nidataset/"><img src="https://badgen.net/pypi/v/nidataset" alt="PyPI version"></a>
+  <a href="https://pypi.org/project/nidataset/"><img src="https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/badges/python.svg" alt="Python 3.9 or later"></a>
+  <a href="https://github.com/GiulioRusso/Ni-Dataset/actions/workflows/ci.yml"><img src="https://github.com/GiulioRusso/Ni-Dataset/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/GiulioRusso/Ni-Dataset/actions/workflows/ci.yml"><img src="https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/badges/coverage.svg" alt="Coverage at least 70% (CI gate)"></a>
+  <a href="https://github.com/GiulioRusso/Ni-Dataset/blob/main/LICENSE"><img src="https://raw.githubusercontent.com/GiulioRusso/Ni-Dataset/main/docs/images/badges/license.svg" alt="MIT license"></a>
   <a href="https://pepy.tech/project/nidataset"><img src="https://static.pepy.tech/badge/nidataset" alt="Downloads"></a>
 
 </div>
@@ -46,9 +46,9 @@ nii run pipeline.yaml            # QC -> slices -> registration -> ... + run_man
 - **Transforms**: intensity normalization, CT windowing presets, rescaling, resampling to a spacing or a reference, DICOM ↔ NIfTI (with series selection).
 - **Masks and labels**: brain mask, apply mask, remap labels, lesion bounding boxes.
 - **Geometry**: reorient, rotate, flip, crop, crop-to-content, crop-and-pad — all keep the affine in step with the data (tested on world coordinates).
-- **QC**: geometry, orientations, NaN/Inf, empty slices, image ↔ mask ↔ annotation coherence, via Python or `niqc`.
+- **QC**: geometry, orientations, NaN/Inf, empty slices, image ↔ mask ↔ annotation coherence, via Python or `nii qc`.
 - **Analysis and visualization**: volume comparison (Dice, Hausdorff, …), statistics, dataset splits, overlays, montages.
-- **CLIs**: `nii` for single operations on a file or folder (`nii flip scans/ out/ --axis 0`) and config-driven pipelines (`nii run`), `niqc` for QC.
+- **CLI**: `nii` for single operations on a file or folder (`nii flip scans/ out/ --axis 0`) quality control (`nii qc`) and config-driven pipelines (`nii run`).
 
 ## 🆕 One command per task
 
@@ -60,7 +60,7 @@ nii run pipeline.yaml            # QC -> slices -> registration -> ... + run_man
 | 2D exports | `nii slices`, `annotations`, `mip`, `overlay`, `preview` |
 | Brain CTA | `nii skull-strip`, `register`, `register-mask`, `register-annotation` |
 | Conversion | `nii from-dicom`, `to-dicom`, `to-numpy`, `from-numpy` |
-| Pipelines and QC | `nii run`, `niqc` |
+| Pipelines and QC | `nii run`, `nii qc` |
 
 ```bash
 nii reorient scans/ out/ --orientation RAS

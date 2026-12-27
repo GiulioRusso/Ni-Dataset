@@ -1,6 +1,6 @@
 ---
 name: nidataset
-description: Manage, preprocess, register, QC, and analyze NIfTI/DICOM brain-imaging datasets using the nidataset Python package and its nii/niqc CLIs. Use whenever the user asks to convert DICOM<->NIfTI, rotate/flip/crop/rescale scans, skull-strip or register CTA volumes to a template, extract 2D slices for ML, run QC on a scan or image/mask pair, compute volume statistics, or run a multi-step YAML/JSON pipeline (`nii run`).
+description: Manage, preprocess, register, QC, and analyze NIfTI/DICOM brain-imaging datasets using the nidataset Python package and its nii CLI. Use whenever the user asks to convert DICOM<->NIfTI, rotate/flip/crop/rescale scans, skull-strip or register CTA volumes to a template, extract 2D slices for ML, run QC on a scan or image/mask pair, compute volume statistics, or run a multi-step YAML/JSON pipeline (`nii run`).
 ---
 
 # nidataset
@@ -104,8 +104,8 @@ diff = nid.compare_volumes("scan_a.nii.gz", "scan_b.nii.gz")
 ## QC — validate before trusting a dataset
 
 ```bash
-niqc scan.nii.gz                    # single volume
-niqc scans/                          # whole folder (or a .csv manifest)
+nii qc scan.nii.gz                    # single volume
+nii qc scans/                          # whole folder (or a .csv manifest)
 ```
 
 ```python
@@ -121,7 +121,7 @@ report = check_pair("scan.nii.gz", "mask.nii.gz")  # + image<->mask coherence
 - For quick single-file edits (rotate/flip/crop/rescale/DICOM), reach for
   the `nii` CLI over the Python API — it's the shorter path and mirrors the
   functions 1:1.
-- Run `niqc` (or `check_volume`/`check_pair`) on a dataset before running it
+- Run `nii qc` (or `check_volume`/`check_pair`) on a dataset before running it
   through registration or ML preprocessing — catches broken geometry early.
 - Registration always produces a `.tfm` transform file — reuse it via
   `register_mask` / `register_annotation` instead of re-registering

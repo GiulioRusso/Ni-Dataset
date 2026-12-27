@@ -1,4 +1,4 @@
-"""In-process tests for the ``nii`` and ``niqc`` command-line entry points."""
+"""In-process tests for the ``nii`` command-line entry point."""
 
 import json
 import os
@@ -11,7 +11,6 @@ from conftest import save_nifti
 from PIL import Image
 
 from nidataset.cli import main as nii
-from nidataset.qc.cli import main as niqc
 
 
 @pytest.fixture
@@ -74,7 +73,7 @@ def test_nii_missing_file_exits_2(tmp_path, capsys):
     assert capsys.readouterr().err.startswith("error:")
 
 
-# niqc
+# nii qc
 
 
 def _pair(tmp_path, shift=0.0):
@@ -93,50 +92,50 @@ def _pair(tmp_path, shift=0.0):
     )
 
 
-def test_niqc_volume_verbose_text(tmp_path, capsys):
+def test_nii_qc_volume_verbose_text(tmp_path, capsys):
     img, _, _ = _pair(tmp_path)
-    assert niqc([img, "--verbose", "--no-color"]) == 0
+    assert nii(["qc", img, "--verbose", "--no-color"]) == 0
     out = capsys.readouterr().out
     assert "orientation" in out and "ok" in out
 
 
-def test_niqc_pair_misaligned_is_error_under_strict(tmp_path, capsys):
+def test_nii_qc_pair_misaligned_is_error_under_strict(tmp_path, capsys):
     img, mask, _ = _pair(tmp_path, shift=3.0)
-    assert niqc(["--pair", img, mask, "--no-color"]) == 0
+    assert nii(["qc", "--pair", img, mask, "--no-color"]) == 0
     assert "affine_match_mask" in capsys.readouterr().out
-    assert niqc(["--pair", img, mask, "--strict", "--no-color"]) == 1
+    assert nii(["qc", "--pair", img, mask, "--strict", "--no-color"]) == 1
 
 
-def test_niqc_triple_json_and_thumbnails(tmp_path, capsys):
+def test_nii_qc_triple_json_and_thumbnails(tmp_path, capsys):
     img, mask, ann = _pair(tmp_path)
     report = tmp_path / "r.json"
-    assert niqc(["--triple", img, mask, ann, "--json", str(report), "--thumbnails", str(tmp_path / "th")]) == 0
+    assert nii(["qc", "--triple", img, mask, ann, "--json", str(report), "--thumbnails", str(tmp_path / "th")]) == 0
     assert json.loads(report.read_text(encoding="utf-8"))["kind"] == "triple"
     assert os.path.isfile(tmp_path / "th" / "qc_thumbnails.png")
 
 
-def test_niqc_dataset_json_stdout_with_config(tmp_path, capsys):
+def test_nii_qc_dataset_json_stdout_with_config(tmp_path, capsys):
     _pair(tmp_path)
     cfg = tmp_path / "qc.json"
     cfg.write_text(json.dumps({"expected_orientation": "LPS"}))
-    assert niqc([str(tmp_path), "--json", "--config", str(cfg)]) == 0
+    assert nii(["qc", str(tmp_path), "--json", "--config", str(cfg)]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["n_items"] == 3 and data["status"] == "error"  # all LPS-mismatched
-    assert niqc([str(tmp_path), "--no-color"]) == 0
+    assert nii(["qc", str(tmp_path), "--no-color"]) == 0
     assert "Summary: ✓ 2 ok" in capsys.readouterr().out
 
 
-def test_niqc_errors(tmp_path, capsys):
-    assert niqc([str(tmp_path / "missing.nii.gz")]) == 2
+def test_nii_qc_errors(tmp_path, capsys):
+    assert nii(["qc", str(tmp_path / "missing.nii.gz")]) == 2
     bad = tmp_path / "qc.json"
     bad.write_text(json.dumps({"nope": 1}))
     img, mask, _ = _pair(tmp_path)
-    assert niqc([img, "--config", str(bad)]) == 2
+    assert nii(["qc", img, "--config", str(bad)]) == 2
     assert "config error" in capsys.readouterr().err
     with pytest.raises(SystemExit):
-        niqc([])
+        nii(["qc"])
     with pytest.raises(SystemExit):
-        niqc([img, "--pair", img, mask])
+        nii(["qc", img, "--pair", img, mask])
 
 
 # nii: the remaining commands

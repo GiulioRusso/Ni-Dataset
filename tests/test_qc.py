@@ -331,7 +331,7 @@ def test_thumbnail_grid_written(tmp_path):
 
 
 def _run_cli(args):
-    return subprocess.run([sys.executable, "-m", "nidataset.qc.cli", *args], capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-m", "nidataset.cli", "qc", *args], capture_output=True, text=True)
 
 
 def test_cli_strict_exit_code_on_error(tmp_path):

@@ -612,4 +612,14 @@ nii run pipeline.yaml --only register,register_mask
 
 ## Quality control
 
-`niqc` is a separate command, documented in [niqc CLI](../qc/cli.md).
+### `nii qc`
+
+Check geometry, voxel data and image/mask/annotation coherence. All options: [nii qc](../qc/cli.md).
+
+```bash
+nii qc scans/ --strict
+nii qc --pair ct.nii.gz mask.nii.gz
+```
+
+![nii qc results for a good, a flipped, a NaN and a truncated file](../images/ops/qc_check_volume.png)
+*Errors are reported per file. With `--strict` the exit code is `1` if any check is an error.*
