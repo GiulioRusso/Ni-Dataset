@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor bumps may add features).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-27
 
 ### Changed
 These change the results of existing workflows. Check them before rerunning.
@@ -130,6 +130,7 @@ These change the results of existing workflows. Check them before rerunning.
 - `nii` CLI: rotate, flip, crop, crop-to-content, rescale, DICOM conversion, preview.
 - `nidataset.qc` quality-control module and `niqc` CLI.
 
+[0.10.0]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.7.0...v0.8.0
