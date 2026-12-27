@@ -39,6 +39,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
+          cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev,yaml]"
       # FSL is not installed on runners: tests marked `fsl` skip themselves.
       - run: pytest --cov=nidataset --cov-report=term --cov-fail-under=70
