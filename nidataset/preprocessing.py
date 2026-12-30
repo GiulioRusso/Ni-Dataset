@@ -14,12 +14,13 @@ from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
-    list_nifti_files,
+    folder_input,
     load_volume,
-    run_nifti_dataset,
+    run_folder,
     save_volume,
     strip_nifti_ext,
     validate_nifti_path,
+    validate_saving_mode,
     validate_view,
     warn_if_not_xyz,
 )
@@ -37,7 +38,8 @@ def skull_CTA(
     clip_value: tuple = (0, 200),
     cleanup: bool = False,
     debug: bool = False,
-) -> str:
+    saving_mode: str = "case",
+) -> Union[str, list[str]]:
     """
     Perform a CTA-specific skull-stripping pipeline on a single NIfTI file.
 
@@ -89,6 +91,16 @@ def skull_CTA(
     :raises RuntimeError:
         If any FSL command fails.
 
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed and the list of clipped
+    image paths is returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only.
+
+        - ``"case"`` (default): one subfolder per input file.
+        - ``"folder"``: images in ``skulled/``, masks in ``masks/``. The ``_temp_<PREFIX>/`` working
+          folders are kept unless ``cleanup=True``.
+
     Example
     -------
     >>> from nidataset.preprocessing import skull_CTA
@@ -102,6 +114,33 @@ def skull_CTA(
     ...     debug=True
     ... )
     """
+    if os.path.isdir(nii_path):
+        validate_saving_mode(saving_mode, "folder")
+        ensure_dir(output_path)
+        if saving_mode == "folder":
+            skulled_dir = os.path.join(output_path, "skulled")
+            masks_dir = os.path.join(output_path, "masks")
+            ensure_dir(skulled_dir)
+            ensure_dir(masks_dir)
+
+        def one(path: str) -> str:
+            prefix = strip_nifti_ext(os.path.basename(path))
+            if saving_mode == "case":
+                case_dir = os.path.join(output_path, prefix)
+                return skull_CTA(path, case_dir, f_value, clip_value, cleanup, debug)
+
+            # "folder" mode: process in a temporary folder, then sort images and masks
+            temp_dir = os.path.join(output_path, f"_temp_{prefix}")
+            skull_CTA(path, temp_dir, f_value, clip_value, False, debug)
+            clipped = os.path.join(skulled_dir, f"{prefix}_skulled_clipped.nii.gz")
+            os.rename(os.path.join(temp_dir, f"{prefix}_skulled_clipped.nii.gz"), clipped)
+            mask_name = f"{prefix}_skulled_mask.nii.gz"
+            os.rename(os.path.join(temp_dir, mask_name), os.path.join(masks_dir, mask_name))
+            if cleanup:
+                shutil.rmtree(temp_dir)
+            return clipped
+
+        return run_folder(nii_path, one, "Skull-stripping NIfTI files")
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -214,175 +253,17 @@ def skull_CTA(
     return final_clipped_img
 
 
-def skull_CTA_dataset(
-    nii_folder: str,
-    output_path: str,
-    f_value: float = 0.1,
-    clip_value: tuple = (0, 200),
-    cleanup: bool = False,
-    saving_mode: str = "case",
-    debug: bool = False,
-) -> list:
-    """
-    Apply a CTA-specific skull-stripping pipeline to all NIfTI files inside a folder.
-
-    This function iterates through all ``.nii.gz`` files in the input directory
-    and applies the ``skull_CTA`` processing pipeline, which includes
-    intensity thresholding, Gaussian smoothing, BET-based skull-stripping,
-    and intensity clipping. Processed files can be saved either in a dedicated
-    subdirectory per case or organized into separate folders for images and masks.
-
-    .. note::
-       - All CTA volumes must already be centered on the brain region.
-         ``robust_fov`` is intentionally **not** applied to preserve
-         the original spatial dimensions.
-       - FSL must be installed locally and accessible via command line
-         (tools used: ``fslmaths``, ``bet``).
-       - When using FSL, scripts must be executed from a terminal to ensure
-         correct environment variable detection (e.g., ``python3 main.py``).
-       - In folder mode, temporary directories are used during processing and
-         are preserved if ``cleanup=False``.
-
-    :param nii_folder:
-        Directory containing the input ``.nii.gz`` files.
-
-    :param output_path:
-        Directory where processed outputs will be saved. Created if missing.
-
-    :param f_value:
-        Fractional intensity threshold passed to ``bet`` for skull-stripping.
-
-    :param clip_value:
-        Tuple ``(min, max)`` defining the intensity clipping range applied
-        to the skull-stripped volume.
-
-    :param cleanup:
-        If ``True``, deletes intermediate thresholded and smoothed images.
-        In folder mode, also deletes temporary directories.
-        The mask and the final clipped CTA image are always retained.
-
-    :param saving_mode:
-        Determines how outputs are organized:
-
-        - ``"case"`` — creates one subfolder per input file (recommended for datasets).
-        - ``"folder"`` — saves all skull-stripped images into ``skulled/`` subfolder
-          and all masks into ``masks/`` subfolder. Temporary directories are kept
-          if ``cleanup=False``.
-
-    :param debug:
-        If ``True``, prints detailed information about the skull-stripping
-        process for each file.
-
-    :raises FileNotFoundError:
-        If ``nii_folder`` does not exist or contains no ``.nii.gz`` files.
-
-    :raises ValueError:
-        If ``saving_mode`` is not ``"case"`` or ``"folder"``.
-
-    Example
-    -------
-    >>> from nidataset.preprocessing import skull_CTA_dataset
-    >>>
-    >>> skull_CTA_dataset(
-    ...     nii_folder="./CTA_raw/",
-    ...     output_path="./CTA_processed/",
-    ...     f_value=0.15,
-    ...     clip_value=(0, 180),
-    ...     cleanup=True,
-    ...     saving_mode="case",
-    ...     debug=True
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # retrieve all NIfTI files (sorted)
-    nii_files = list_nifti_files(nii_folder)
-
-    # validate saving_mode
-    if saving_mode not in ["case", "folder"]:
-        raise ValueError("Error: saving_mode must be either 'case' or 'folder'.")
-
-    # create output dir if it does not exists
-    ensure_dir(output_path)
-
-    # for "folder" mode, create subdirectories for skulled images and masks
-    if saving_mode == "folder":
-        skulled_dir = os.path.join(output_path, "skulled")
-        masks_dir = os.path.join(output_path, "masks")
-        ensure_dir(skulled_dir)
-        ensure_dir(masks_dir)
-
-    output_paths = []
-
-    # process files with a progress bar
-    for nii_file in tqdm(nii_files, desc="Skull-stripping NIfTI files", unit="file"):
-        nii_path = os.path.join(nii_folder, nii_file)
-        prefix = strip_nifti_ext(nii_file)
-
-        logger.info("Processing: %s", prefix)
-
-        # if saving_mode = "case", create one subfolder for each file
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix)
-            ensure_dir(case_output_dir)
-            result_path = skull_CTA(
-                nii_path=nii_path,
-                output_path=case_output_dir,
-                f_value=f_value,
-                clip_value=clip_value,
-                cleanup=cleanup,
-                debug=debug,
-            )
-            output_paths.append(result_path)
-
-        else:  # saving_mode = "folder"
-            # for folder mode, process to a temporary location
-            temp_output_dir = os.path.join(output_path, f"_temp_{prefix}")
-            ensure_dir(temp_output_dir)
-
-            # process with cleanup=False to keep all files in temp directory
-            skull_CTA(
-                nii_path=nii_path,
-                output_path=temp_output_dir,
-                f_value=f_value,
-                clip_value=clip_value,
-                cleanup=False,
-                debug=debug,
-            )
-
-            # move skull-stripped image to skulled folder
-            src_skulled = os.path.join(temp_output_dir, f"{prefix}_skulled_clipped.nii.gz")
-            dst_skulled = os.path.join(skulled_dir, f"{prefix}_skulled_clipped.nii.gz")
-            if os.path.exists(src_skulled):
-                os.rename(src_skulled, dst_skulled)
-
-            # move mask to masks folder
-            src_mask = os.path.join(temp_output_dir, f"{prefix}_skulled_mask.nii.gz")
-            dst_mask = os.path.join(masks_dir, f"{prefix}_skulled_mask.nii.gz")
-            if os.path.exists(src_mask):
-                os.rename(src_mask, dst_mask)
-
-            # if cleanup is True, remove the temporary directory
-            if cleanup and os.path.exists(temp_output_dir):
-                # remove all files in temp directory
-                for file in sorted(os.listdir(temp_output_dir)):
-                    os.remove(os.path.join(temp_output_dir, file))
-                os.rmdir(temp_output_dir)
-
-            output_paths.append(dst_skulled)
-
-    logger.info("Skull-stripping completed for all files in '%s'.", nii_folder)
-
-    return output_paths
-
-
 # Maximum Intensity Projection
 
 
-def mip(nii_path: str, output_path: str, window_size: int = 10, view: str = "axial", debug: bool = False) -> str:
+def mip(
+    nii_path: str,
+    output_path: str,
+    window_size: int = 10,
+    view: str = "axial",
+    debug: bool = False,
+    saving_mode: str = "case",
+) -> Union[str, list[str]]:
     """
     Generate a sliding-window Maximum Intensity Projection (MIP) from a 3D NIfTI volume.
 
@@ -431,6 +312,13 @@ def mip(nii_path: str, output_path: str, window_size: int = 10, view: str = "axi
         If the input file is not ``.nii.gz``, if the NIfTI data is not 3D,
         or if ``view`` is not one of the allowed values.
 
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed and the list of output paths
+    is returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only. ``"case"`` (default) writes to ``<case>/<view>/``, ``"view"`` writes every
+        output to ``<view>/``.
+
     Example
     -------
     >>> from nidataset.preprocessing import mip
@@ -443,6 +331,15 @@ def mip(nii_path: str, output_path: str, window_size: int = 10, view: str = "axi
     ...     debug=True
     ... )
     """
+    if os.path.isdir(nii_path):
+        validate_view(view)
+        validate_saving_mode(saving_mode, "view")
+
+        def one(path: str) -> str:
+            case = strip_nifti_ext(os.path.basename(path)) if saving_mode == "case" else ""
+            return mip(path, os.path.join(output_path, case, view), window_size, view, debug)
+
+        return run_folder(nii_path, one, "Processing NIfTI files")
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -504,129 +401,6 @@ def mip(nii_path: str, output_path: str, window_size: int = 10, view: str = "axi
     logger.info("MIP saved at: %s", mip_filename)
 
     return mip_filename
-
-
-def mip_dataset(
-    nii_folder: str,
-    output_path: str,
-    window_size: int = 10,
-    view: str = "axial",
-    saving_mode: str = "case",
-    debug: bool = False,
-) -> list:
-    """
-    Generate sliding-window Maximum Intensity Projections (MIP) for all NIfTI
-    volumes contained in a dataset directory.
-
-    Each ``.nii.gz`` file is processed independently using the same logic as
-    :func:`mip`, producing a local MIP volume with identical shape to the
-    original. The output filenames follow the convention:
-
-        ``<PREFIX>_mip_<VIEW>.nii.gz``
-
-    Depending on ``saving_mode``, the output can be organized either into a
-    dedicated folder per case or collected into a single view-specific
-    directory.
-
-    .. note::
-       - Only 3D NIfTI files (shape ``(X, Y, Z)``) are supported.
-       - The affine matrix of each input volume is preserved.
-       - This function does **not** parallelize processing; files are handled
-         sequentially.
-
-    :param nii_folder:
-        Path to the dataset directory containing one or more ``.nii.gz`` files.
-
-    :param output_path:
-        Directory where the generated MIP files will be saved.
-        Created automatically if it does not exist.
-
-    :param window_size:
-        Number of slices on each side of the current index used to compute the
-        local projection. Effective window length is ``2 * window_size + 1``.
-
-    :param view:
-        Anatomical orientation that defines the projection axis:
-
-        - ``"axial"``   → projection along the Z-axis (default)
-        - ``"coronal"`` → projection along the Y-axis
-        - ``"sagittal"``→ projection along the X-axis
-
-    :param saving_mode:
-        Defines how output files are structured:
-
-        - ``"case"`` → creates ``<case>/<view>/`` subfolders (default)
-        - ``"view"`` → stores all outputs in a single view-specific directory
-
-    :param debug:
-        If ``True``, prints summary information after processing.
-
-    :raises FileNotFoundError:
-        If the dataset directory does not exist or contains no ``.nii.gz`` files.
-
-    :raises ValueError:
-        If ``view`` or ``saving_mode`` is not one of the allowed values.
-
-    Example
-    -------
-    >>> from nidataset.preprocessing import mip_dataset
-    >>>
-    >>> mip_dataset(
-    ...     nii_folder="path/to/dataset/",
-    ...     output_path="path/to/output/",
-    ...     window_size=20,
-    ...     view="axial",
-    ...     saving_mode="case",
-    ...     debug=True
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # get all NIfTI files in the dataset folder (sorted)
-    nii_files = list_nifti_files(nii_folder)
-
-    # validate input parameters
-    validate_view(view)
-    if saving_mode not in ["case", "view"]:
-        raise ValueError("Error: saving_mode must be either 'case' or 'view'.")
-
-    # create output dir if it does not exists
-    ensure_dir(output_path)
-
-    # create a single folder for the chosen view if using "view" mode
-    if saving_mode == "view":
-        view_output_dir = os.path.join(output_path, view)
-        ensure_dir(view_output_dir)
-
-    output_paths = []
-
-    # iterate over nii.gz files with tqdm progress bar
-    for nii_file in tqdm(nii_files, desc="Processing NIfTI files", unit="file"):
-        # nii.gz file path
-        nii_path = os.path.join(nii_folder, nii_file)
-
-        # extract the filename prefix (case ID)
-        prefix = strip_nifti_ext(os.path.basename(nii_path))
-
-        # update tqdm description with the current file prefix
-        tqdm.write(f"Processing: {prefix}")
-
-        # determine the appropriate output folder
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix, view)
-            ensure_dir(case_output_dir)
-            result_path = mip(nii_path, case_output_dir, window_size, view, debug=False)
-        else:
-            result_path = mip(nii_path, view_output_dir, window_size, view, debug=False)
-
-        output_paths.append(result_path)
-
-    logger.info("MIP processing completed for all files in '%s'", nii_folder)
-
-    return output_paths
 
 
 # Resampling
@@ -699,8 +473,13 @@ def _resample_file(nii_path: str, out_file: str, interpolation: str, size=None, 
 
 
 def resampling(
-    nii_path: str, output_path: str, desired_volume: tuple, debug: bool = False, interpolation: str = "bspline"
-) -> str:
+    nii_path: str,
+    output_path: str,
+    desired_volume: tuple,
+    debug: bool = False,
+    interpolation: str = "bspline",
+    saving_mode: str = "case",
+) -> Union[str, list[str]]:
     """
     Resample a 3D NIfTI volume to a target spatial size while preserving its
     physical field of view.
@@ -743,6 +522,13 @@ def resampling(
         ``desired_volume`` does not contain three values, or ``interpolation``
         is unknown.
 
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed and the list of output paths
+    is returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only. ``"case"`` (default) creates a subfolder per image, ``"folder"`` saves all
+        images in ``output_path``.
+
     Example
     -------
     >>> from nidataset.preprocessing import resampling
@@ -754,6 +540,15 @@ def resampling(
     ...     debug=True
     ... )
     """
+    if os.path.isdir(nii_path):
+        validate_saving_mode(saving_mode, "folder")
+
+        def one(path: str) -> str:
+            case = strip_nifti_ext(os.path.basename(path))
+            out_dir = os.path.join(output_path, case) if saving_mode == "case" else output_path
+            return resampling(path, out_dir, desired_volume, debug, interpolation)
+
+        return run_folder(nii_path, one, "Processing NIfTI files")
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -778,122 +573,14 @@ def resampling(
     return _resample_file(nii_path, resampled_filename, interpolation, size=desired_volume)
 
 
-def resampling_dataset(
-    nii_folder: str,
-    output_path: str,
-    desired_volume: tuple,
-    saving_mode: str = "case",
-    debug: bool = False,
-    interpolation: str = "bspline",
-) -> list:
-    """
-    Resample all 3D NIfTI files inside a dataset folder to a target volume size.
-    The resampled images preserve the original field of view by computing a new
-    voxel spacing consistent with the requested ``desired_volume``. Each output
-    file is saved as:
-
-        ``<PREFIX>_resampled.nii.gz``
-
-    .. note::
-       - Only 3D ``.nii.gz`` files are processed.
-       - Same geometry and value handling as :func:`resampling`.
-       - The output directory structure depends on ``saving_mode``.
-
-    :param nii_folder:
-        Directory containing the input ``.nii.gz`` files.
-
-    :param output_path:
-        Directory where the resampled images will be saved. Created if it does
-        not exist.
-
-    :param desired_volume:
-        Target volume size expressed as a tuple ``(X, Y, Z)``. Must contain
-        exactly three integers.
-
-    :param saving_mode:
-        ``"case"`` → creates a dedicated subfolder for each image
-        ``"folder"`` → saves all resampled images into a single directory
-
-    :param debug:
-        If ``True``, prints additional information after processing.
-
-    :param interpolation:
-        ``"bspline"`` (default), ``"linear"`` or ``"nearest"`` (masks and label maps).
-
-    :raises FileNotFoundError:
-        If the input dataset directory does not exist or contains no NIfTI
-        files.
-
-    :raises ValueError:
-        If ``desired_volume`` has an invalid size, ``saving_mode`` is not
-        ``"case"`` or ``"folder"``, or ``interpolation`` is unknown.
-
-    Example
-    -------
-    >>> from nidataset.preprocessing import resampling_dataset
-    >>>
-    >>> resampling_dataset(
-    ...     nii_folder="path/to/dataset/",
-    ...     output_path="path/to/output/",
-    ...     desired_volume=(224, 224, 128),
-    ...     saving_mode="case",
-    ...     debug=True
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # ensure tuple has three values
-    if len(desired_volume) != 3:
-        raise ValueError(
-            f"Error: invalid desired_volume value. Expected three values. Got '{len(desired_volume)}' instead."
-        )
-
-    # get all NIfTI files in the dataset folder (sorted)
-    nii_files = list_nifti_files(nii_folder)
-
-    # validate saving_mode
-    if saving_mode not in ["case", "folder"]:
-        raise ValueError("Error: saving_mode must be either 'case' or 'folder'.")
-    _check_interpolation(interpolation)
-
-    # create output dir if it does not exist
-    ensure_dir(output_path)
-
-    output_paths = []
-
-    # iterate over nii.gz files with tqdm progress bar
-    for nii_file in tqdm(nii_files, desc="Processing NIfTI files", unit="file"):
-        # nii.gz file path
-        nii_path = os.path.join(nii_folder, nii_file)
-
-        # extract the filename prefix
-        prefix = strip_nifti_ext(os.path.basename(nii_path))
-
-        # determine the appropriate output folder
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix)
-            ensure_dir(case_output_dir)
-            result_path = resampling(nii_path, case_output_dir, desired_volume, False, interpolation)
-        else:
-            result_path = resampling(nii_path, output_path, desired_volume, False, interpolation)
-
-        output_paths.append(result_path)
-
-    logger.info("Resampling completed for all files in '%s'", nii_folder)
-
-    return output_paths
-
-
+@folder_input("Resampling to spacing")
 def resample_to_spacing(
     nii_path: str,
     output_path: str,
     spacing: Union[float, tuple] = (1.0, 1.0, 1.0),
     interpolation: str = "bspline",
     debug: bool = False,
-) -> str:
+) -> Union[str, list[str]]:
     """
     Resample a 3D NIfTI volume to a target voxel spacing.
 
@@ -915,6 +602,10 @@ def resample_to_spacing(
     :raises ValueError: If the input is not a 3D NIfTI file, or ``spacing`` or
         ``interpolation`` is invalid.
 
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options
+    (outputs go directly in ``output_path``) and the list of output paths is returned. Files that fail are
+    logged and skipped; if all fail, the first error is raised.
+
     Example
     -------
     >>> resample_to_spacing("scan.nii.gz", "output/", spacing=1.0)
@@ -931,46 +622,6 @@ def resample_to_spacing(
     prefix = strip_nifti_ext(os.path.basename(nii_path))
     out_file = os.path.join(output_path, f"{prefix}_resampled_spacing.nii.gz")
     return _resample_file(nii_path, out_file, interpolation, spacing=new_spacing)
-
-
-def resample_to_spacing_dataset(
-    nii_folder: str,
-    output_path: str,
-    spacing: Union[float, tuple] = (1.0, 1.0, 1.0),
-    interpolation: str = "bspline",
-    debug: bool = False,
-) -> list:
-    """
-    Apply :func:`resample_to_spacing` to every NIfTI file in a folder.
-
-    Outputs are saved directly in ``output_path``. Files that fail are logged and skipped.
-
-    :param nii_folder:    Folder containing 3D NIfTI files.
-    :param output_path:   Directory for the outputs. Created if missing.
-    :param spacing:       Spacing in mm, in array-axis order, or a single number.
-    :param interpolation: ``"bspline"`` (default), ``"linear"`` or ``"nearest"``.
-    :param debug:         If ``True``, logs details.
-
-    :returns: List of output paths.
-
-    :raises FileNotFoundError: If the folder does not exist or has no NIfTI files.
-    :raises ValueError: If ``spacing`` or ``interpolation`` is invalid.
-
-    Example
-    -------
-    >>> resample_to_spacing_dataset("scans/", "output/", spacing=(0.5, 0.5, 1.0))
-    """
-    _check_spacing(spacing)
-    _check_interpolation(interpolation)
-    return run_nifti_dataset(
-        resample_to_spacing,
-        nii_folder,
-        output_path,
-        "Resampling to spacing",
-        debug=debug,
-        spacing=spacing,
-        interpolation=interpolation,
-    )
 
 
 # Registration
@@ -994,7 +645,8 @@ def register_CTA(
     initial_transform=None,
     random_seed: Optional[int] = 42,
     fill_value: Optional[float] = None,
-) -> str:
+    saving_mode: str = "case",
+) -> Union[str, list[str]]:
     """
     Registers a CTA volume to a reference template using Mutual Information.
     The pipeline applies Gaussian-based preprocessing on the CTA, loads the
@@ -1042,7 +694,6 @@ def register_CTA(
         Learning rate for the Gradient Descent optimizer. ``None`` (default) lets
         SimpleITK estimate it once from the physical-shift scales, which is the
         recommended setting. A number is used as given (no estimation).
-        *Before 0.9.0 this value was silently ignored: the rate was always estimated.*
 
     :param number_iterations:
         Maximum number of optimization iterations.
@@ -1076,7 +727,7 @@ def register_CTA(
     :param random_seed:
         Positive seed for the random metric sampling, so the same inputs always give
         the same transform. ``None`` seeds from the wall clock (results then vary from
-        run to run, the behaviour before 0.9.0). ``0`` is rejected: SimpleITK reads it
+        run to run). ``0`` is rejected: SimpleITK reads it
         as "use the wall clock", which would silently defeat the seed.
 
     :param fill_value:
@@ -1088,6 +739,17 @@ def register_CTA(
 
     :raises ValueError:
         If the input file is not a valid ``.nii.gz`` or has invalid dimensions.
+
+    ``nii_path`` may also be a folder; ``mask_path`` is then a folder holding ``<PREFIX>_mask.nii.gz``
+    for each scan (scans without one are skipped with a warning). The list of registered image paths is
+    returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only.
+
+        - ``"case"`` (default): everything for a scan goes in ``<PREFIX>/``.
+        - ``"folder"``: images in ``registered/``, transforms in ``transforms/``. The ``_temp_<PREFIX>/``
+          working folders are kept unless ``cleanup=True``.
 
     Example
     -------
@@ -1118,6 +780,36 @@ def register_CTA(
     ...     debug=True
     ... )
     """
+    options = dict(locals())  # must stay the first statement: exactly the arguments, reused per file
+    if os.path.isdir(nii_path):
+        validate_saving_mode(saving_mode, "folder")
+        ensure_dir(output_path)
+        if saving_mode == "folder":
+            registered_dir = os.path.join(output_path, "registered")
+            transforms_dir = os.path.join(output_path, "transforms")
+            ensure_dir(registered_dir)
+            ensure_dir(transforms_dir)
+
+        def one(path: str) -> Optional[str]:
+            prefix = strip_nifti_ext(os.path.basename(path))
+            mask = os.path.join(mask_path, f"{prefix}_mask.nii.gz")
+            if not os.path.isfile(mask):
+                logger.warning("Mask not found at '%s', skipping...", mask)
+                return None
+            # "folder" mode registers into a temporary folder, then sorts the outputs
+            work_dir = os.path.join(output_path, prefix if saving_mode == "case" else f"_temp_{prefix}")
+            result = register_CTA(**{**options, "nii_path": path, "mask_path": mask, "output_path": work_dir})
+            if saving_mode == "case":
+                return result
+            registered = os.path.join(registered_dir, f"{prefix}_registered.nii.gz")
+            os.rename(result, registered)
+            transform_name = f"{prefix}_transformation.tfm"
+            os.rename(os.path.join(work_dir, transform_name), os.path.join(transforms_dir, transform_name))
+            if cleanup:
+                shutil.rmtree(work_dir)
+            return registered
+
+        return run_folder(nii_path, one, "Processing CTA files")
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -1226,282 +918,28 @@ def register_CTA(
     return registered_folder
 
 
-def register_CTA_dataset(
-    nii_folder: str,
-    mask_folder: str,
-    template_path: str,
-    template_mask_path: str,
-    output_path: str,
-    saving_mode: str = "case",
-    cleanup: bool = False,
-    debug: bool = False,
-    number_histogram_bins: int = 128,
-    learning_rate: Optional[float] = None,
-    number_iterations: int = 2000,
-    initialization_strategy: int = sitk.CenteredTransformInitializerFilter.MOMENTS,
-    sigma_first: float = 2.0,
-    sigma_second: float = 3.0,
-    metric_sampling_percentage: float = 0.5,
-    initial_transform=None,
-    random_seed: Optional[int] = 42,
-    fill_value: Optional[float] = None,
-) -> list:
-    """
-    Registers all CTA images in a dataset folder to a reference template using
-    mutual information-based registration. Each CTA volume is preprocessed
-    with Gaussian filtering, masked, and aligned to the template. Saves:
-
-        <PREFIX>_registered.nii.gz
-        <PREFIX>_gaussian_filtered.nii.gz
-        <PREFIX>_transformation.tfm
-
-    .. note::
-       - Each CTA is filtered to remove negative and extreme high-intensity
-         values before registration.
-       - The registration uses a configurable initializer (MOMENTS or GEOMETRY),
-         Mattes Mutual Information metric, and Gradient Descent optimization.
-       - The masks constrain the metric to the brain region.
-       - If ``saving_mode`` is "case", each case will have its own subfolder
-         containing the registered image and transformation.
-       - If ``saving_mode`` is "folder", all registered images will be saved in
-         ``output_path/registered/`` and all transformations in
-         ``output_path/transforms/``.
-       - If ``cleanup`` is True, intermediate Gaussian-filtered images are removed.
-       - In folder mode with ``cleanup=False``, temporary directories containing
-         Gaussian-filtered images are preserved.
-
-    :param nii_folder:
-        Path to the folder containing the input CTA ``.nii.gz`` files.
-
-    :param mask_folder:
-        Path to the folder containing the corresponding CTA masks. Mask files
-        must have the same filenames as the CTA volumes.
-
-    :param template_path:
-        Path to the reference template image (CTA volume).
-
-    :param template_mask_path:
-        Path to the template mask, used as the fixed-image mask.
-
-    :param output_path:
-        Base directory for all outputs. Created if missing.
-
-        - If ``saving_mode="case"``: creates ``output_path/<PREFIX>/`` for each case
-        - If ``saving_mode="folder"``: creates ``output_path/registered/`` and
-          ``output_path/transforms/`` subdirectories
-
-    :param saving_mode:
-        Defines how outputs are organized:
-
-        - ``"case"`` — one subfolder per input file with both registered image
-          and transformation (recommended for datasets).
-        - ``"folder"`` — all registered images saved into ``registered/`` subfolder
-          and all transformations saved into ``transforms/`` subfolder. Temporary
-          directories are kept if ``cleanup=False``.
-
-    :param cleanup:
-        If ``True``, deletes intermediate Gaussian-filtered CTA files.
-        In folder mode, also deletes temporary directories.
-
-    :param debug:
-        If ``True``, prints detailed information about the registration process
-        for each file.
-
-    :param number_histogram_bins:
-        Number of histogram bins for Mattes Mutual Information metric.
-        Default: 128. Common values: 10, 50, 64, 128.
-
-    :param learning_rate:
-        Learning rate for the Gradient Descent optimizer. ``None`` (default) lets
-        SimpleITK estimate it once from the physical-shift scales, which is the
-        recommended setting. A number is used as given (no estimation).
-        *Before 0.9.0 this value was silently ignored: the rate was always estimated.*
-
-    :param number_iterations:
-        Maximum number of optimization iterations.
-        Default: 2000. Common values: 500-5000.
-
-    :param initialization_strategy:
-        Strategy for initializing the transformation. Options:
-
-        - ``sitk.CenteredTransformInitializerFilter.MOMENTS`` (default) —
-          align based on image moments (center of mass)
-        - ``sitk.CenteredTransformInitializerFilter.GEOMETRY`` —
-          align based on image geometry (center and orientation)
-
-    :param sigma_first:
-        Standard deviation for the first Gaussian smoothing filter.
-        Default: 2.0.
-
-    :param sigma_second:
-        Standard deviation for the second Gaussian smoothing filter.
-        Default: 3.0.
-
-    :param metric_sampling_percentage:
-        Percentage of voxels to sample for metric evaluation (0.0-1.0).
-        Default: 0.5 (50%).
-
-    :param initial_transform:
-        Initial transformation object. If ``None``, defaults to
-        ``sitk.Euler3DTransform()``. Can be any SimpleITK transform type
-        (e.g., ``sitk.Euler3DTransform()``, ``sitk.AffineTransform(3)``).
-
-    :param random_seed:
-        Positive seed for the random metric sampling, so the same inputs always give
-        the same transform. ``None`` seeds from the wall clock (results then vary from
-        run to run, the behaviour before 0.9.0). ``0`` is rejected: SimpleITK reads it
-        as "use the wall clock", which would silently defeat the seed.
-
-    :param fill_value:
-        Value of the registered image outside the scan's field of view. ``None``
-        (default) uses the scan's minimum (air for CT in HU).
-
-    :raises FileNotFoundError:
-        If ``nii_folder`` does not exist or contains no ``.nii.gz`` files.
-
-    :raises ValueError:
-        If ``saving_mode`` is not ``"case"`` or ``"folder"``.
-
-    Example
-    -------
-    >>> from nidataset.preprocessing import register_CTA_dataset
-    >>> import SimpleITK as sitk
-    >>>
-    >>> # basic usage with default parameters - saving mode "case"
-    >>> register_CTA_dataset(
-    ...     nii_folder="dataset/CTA_raw/",
-    ...     mask_folder="dataset/CTA_masks/",
-    ...     template_path="templates/CTA_template.nii.gz",
-    ...     template_mask_path="templates/CTA_template_mask.nii.gz",
-    ...     output_path="output/CTA_processed/",
-    ...     saving_mode="case",
-    ...     cleanup=True
-    ... )
-    >>>
-    >>> # custom parameters - saving mode "folder"
-    >>> register_CTA_dataset(
-    ...     nii_folder="dataset/CTA_raw/",
-    ...     mask_folder="dataset/CTA_masks/",
-    ...     template_path="templates/CTA_template.nii.gz",
-    ...     template_mask_path="templates/CTA_template_mask.nii.gz",
-    ...     output_path="output/CTA_processed/",
-    ...     saving_mode="folder",
-    ...     number_histogram_bins=64,
-    ...     learning_rate=0.01,
-    ...     number_iterations=1000,
-    ...     initialization_strategy=sitk.CenteredTransformInitializerFilter.GEOMETRY,
-    ...     sigma_first=1.5,
-    ...     sigma_second=2.5,
-    ...     cleanup=True,
-    ...     debug=True
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # get all NIfTI files in the dataset folder (sorted)
-    nii_files = list_nifti_files(nii_folder)
-
-    # validate saving_mode
-    if saving_mode not in ["case", "folder"]:
-        raise ValueError("Error: saving_mode must be either 'case' or 'folder'.")
-
-    # create output directories based on saving mode
+def _register_folder(
+    func, folder, suffix, transform_folder, registered_folder, output_path, saving_mode, desc, **options
+) -> list[str]:
+    """Folder mode of ``register_mask`` / ``register_annotation``: match each file to its case by prefix."""
+    validate_saving_mode(saving_mode, "folder")
     ensure_dir(output_path)
 
-    if saving_mode == "folder":
-        registered_dir = os.path.join(output_path, "registered")
-        transforms_dir = os.path.join(output_path, "transforms")
-        ensure_dir(registered_dir)
-        ensure_dir(transforms_dir)
+    def one(path: str) -> Optional[str]:
+        prefix = strip_nifti_ext(os.path.basename(path)).removesuffix(suffix)
+        case = prefix if saving_mode == "case" else ""
+        transform_file = os.path.join(transform_folder, case, f"{prefix}_transformation.tfm")
+        registered_file = os.path.join(registered_folder, case, f"{prefix}_registered.nii.gz")
+        if not os.path.exists(transform_file):
+            logger.warning("Transformation file not found at '%s', skipping...", transform_file)
+            return None
+        if not os.path.exists(registered_file):
+            logger.warning("Reference image not found at '%s', skipping...", registered_file)
+            return None
+        out_file = os.path.join(output_path, case, f"{prefix}_registered{suffix}.nii.gz")
+        return func(path, transform_file, registered_file, out_file, **options)
 
-    output_paths = []
-
-    # iterate over nii.gz files with tqdm progress bar
-    for nii_file in tqdm(nii_files, desc="Processing CTA files", unit="file"):
-        # extract the filename prefix
-        prefix = strip_nifti_ext(os.path.basename(nii_file))
-
-        # paths for input files
-        nii_path = os.path.join(nii_folder, nii_file)
-        mask_path = os.path.join(mask_folder, f"{prefix}_mask.nii.gz")
-
-        # determine the appropriate output folder based on saving mode
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix)
-            ensure_dir(case_output_dir)
-
-            result_path = register_CTA(
-                nii_path,
-                mask_path,
-                template_path,
-                template_mask_path,
-                case_output_dir,
-                cleanup,
-                debug,
-                number_histogram_bins,
-                learning_rate,
-                number_iterations,
-                initialization_strategy,
-                sigma_first,
-                sigma_second,
-                metric_sampling_percentage,
-                initial_transform,
-                random_seed,
-                fill_value,
-            )
-            output_paths.append(result_path)
-        else:  # saving_mode == "folder"
-            # for folder mode, register to a temporary location
-            temp_output_dir = os.path.join(output_path, f"_temp_{prefix}")
-            ensure_dir(temp_output_dir)
-
-            register_CTA(
-                nii_path,
-                mask_path,
-                template_path,
-                template_mask_path,
-                temp_output_dir,
-                cleanup,
-                debug,
-                number_histogram_bins,
-                learning_rate,
-                number_iterations,
-                initialization_strategy,
-                sigma_first,
-                sigma_second,
-                metric_sampling_percentage,
-                initial_transform,
-                random_seed,
-                fill_value,
-            )
-
-            # move registered image to registered folder
-            src_registered = os.path.join(temp_output_dir, f"{prefix}_registered.nii.gz")
-            dst_registered = os.path.join(registered_dir, f"{prefix}_registered.nii.gz")
-            if os.path.exists(src_registered):
-                os.rename(src_registered, dst_registered)
-
-            # move transformation to transforms folder
-            src_transform = os.path.join(temp_output_dir, f"{prefix}_transformation.tfm")
-            dst_transform = os.path.join(transforms_dir, f"{prefix}_transformation.tfm")
-            if os.path.exists(src_transform):
-                os.rename(src_transform, dst_transform)
-
-            # if cleanup is True, remove the temporary directory
-            if cleanup and os.path.exists(temp_output_dir):
-                # remove all files in temp directory
-                for file in sorted(os.listdir(temp_output_dir)):
-                    os.remove(os.path.join(temp_output_dir, file))
-                os.rmdir(temp_output_dir)
-
-            output_paths.append(dst_registered)
-
-    logger.info("Registration completed for all files in '%s'.", nii_folder)
-
-    return output_paths
+    return run_folder(folder, one, desc)
 
 
 def register_mask(
@@ -1511,7 +949,8 @@ def register_mask(
     output_path: str,
     is_binary: bool = True,
     debug: bool = False,
-) -> str:
+    saving_mode: str = "case",
+) -> Union[str, list[str]]:
     """
     Apply a saved spatial transformation to a mask using a registered image
     as reference.
@@ -1559,6 +998,18 @@ def register_mask(
     :raises ValueError:
         If the input mask filename does not end with ``_mask.nii.gz``.
 
+    ``mask_path`` may also be a folder; ``transform_path`` and ``registered_path`` are then folders too, and
+    ``output_path`` is a directory. Files are matched by the name without ``_mask``; a case without its
+    transform or registered image is skipped with a warning. The list of output paths is returned. Files that
+    fail are logged and skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only.
+
+        - ``"case"`` (default): reads ``<folder>/<PREFIX>/<PREFIX>_transformation.tfm`` and
+          ``<PREFIX>_registered.nii.gz``, writes ``output_path/<PREFIX>/<PREFIX>_registered_mask.nii.gz``.
+        - ``"folder"``: the same files directly in the folders, without the per-case subfolder.
+
     Example
     -------
     >>> from nidataset.preprocessing import register_CTA, register_mask
@@ -1583,6 +1034,19 @@ def register_mask(
     ...     debug=True
     ... )
     """
+    if os.path.isdir(mask_path):
+        return _register_folder(
+            register_mask,
+            mask_path,
+            "_mask",
+            transform_path,
+            registered_path,
+            output_path,
+            saving_mode,
+            "Processing masks",
+            is_binary=is_binary,
+            debug=debug,
+        )
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -1628,192 +1092,6 @@ def register_mask(
     return output_path
 
 
-def register_mask_dataset(
-    mask_folder: str,
-    transform_folder: str,
-    registered_folder: str,
-    output_path: str,
-    is_binary: bool = True,
-    saving_mode: str = "case",
-    debug: bool = False,
-) -> list:
-    """
-    Apply saved spatial transformations to all mask files in a dataset folder.
-
-    This function iterates over a folder of mask volumes and propagates each mask
-    through its corresponding registration by resampling it into the space of a
-    previously registered reference image. It is designed for dataset-level
-    workflows where registrations have already been computed.
-
-    .. note::
-       - Transformation files must already exist (e.g. generated by
-         ``register_CTA_dataset``)
-       - Mask filenames are matched to transformations and reference images by
-         filename prefix
-       - Binary masks are resampled using nearest-neighbor interpolation to
-         preserve discrete labels
-       - Continuous-valued masks are resampled using linear interpolation
-       - The folder structure and file lookup depend on ``saving_mode``
-
-       Saving modes:
-       - ``"case"``: transformations and registered images are expected inside
-         per-case subfolders ``<PREFIX>/``
-       - ``"folder"``: transformations and registered images are searched
-         directly in the specified folders by prefix matching
-
-    :param mask_folder:
-        Path to the directory containing input mask files (``.nii.gz``).
-
-    :param transform_folder:
-        Path to the directory containing transformation files.
-
-        - If ``saving_mode="case"``:
-          ``transform_folder/<PREFIX>/<PREFIX>_transformation.tfm``
-        - If ``saving_mode="folder"``:
-          ``transform_folder/<PREFIX>_transformation.tfm``
-
-    :param registered_folder:
-        Path to the directory containing registered reference images.
-
-        - If ``saving_mode="case"``:
-          ``registered_folder/<PREFIX>/<PREFIX>_registered.nii.gz``
-        - If ``saving_mode="folder"``:
-          ``registered_folder/<PREFIX>_registered.nii.gz``
-
-    :param output_path:
-        Base output directory where transformed masks are saved. Created if it
-        does not exist.
-
-        - If ``saving_mode="case"``: creates ``output_path/<PREFIX>/`` for each case
-        - If ``saving_mode="folder"``: saves all outputs directly in
-          ``output_path/``
-
-    :param is_binary:
-        If ``True``, uses nearest-neighbor interpolation to preserve discrete
-        labels (recommended for binary or multi-class masks).
-        If ``False``, uses linear interpolation for continuous-valued masks.
-        Default: ``True``.
-
-    :param saving_mode:
-        Controls how transformations are searched and how outputs are organized.
-
-        - ``"case"`` — per-case subdirectory structure (recommended for datasets)
-        - ``"folder"`` — flat folder structure with prefix-based file matching
-
-    :param debug:
-        If ``True``, prints detailed information and warnings for each processed
-        mask.
-
-    :raises FileNotFoundError:
-        If ``mask_folder`` does not exist or contains no ``.nii.gz`` files.
-
-    :raises ValueError:
-        If ``saving_mode`` is not ``"case"`` or ``"folder"``.
-
-    Example
-    -------
-    >>> from nidataset.preprocessing import register_CTA_dataset, register_mask_dataset
-    >>>
-    >>> # Step 1: register all CTA images (case mode)
-    >>> register_CTA_dataset(
-    ...     nii_folder="scans/",
-    ...     mask_folder="brain_masks/",
-    ...     template_path="template.nii.gz",
-    ...     template_mask_path="template_mask.nii.gz",
-    ...     output_path="registered/",
-    ...     saving_mode="case",
-    ...     cleanup=True
-    ... )
-    >>>
-    >>> # Step 2: propagate vessel masks using the same transformations
-    >>> register_mask_dataset(
-    ...     mask_folder="vessel_masks/",
-    ...     transform_folder="registered/",
-    ...     registered_folder="registered/",
-    ...     output_path="registered_vessel_masks/",
-    ...     is_binary=True,
-    ...     saving_mode="case",
-    ...     debug=True
-    ... )
-    >>>
-    >>> # Alternative: flat folder-based workflow
-    >>> register_mask_dataset(
-    ...     mask_folder="vessel_masks/",
-    ...     transform_folder="registered/transforms/",
-    ...     registered_folder="registered/registered/",
-    ...     output_path="registered_vessel_masks/",
-    ...     saving_mode="folder"
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # get all NIfTI files in the mask folder (sorted)
-    mask_files = list_nifti_files(mask_folder)
-
-    # validate saving_mode
-    if saving_mode not in ["case", "folder"]:
-        raise ValueError("Error: saving_mode must be either 'case' or 'folder'.")
-
-    # create output directory
-    ensure_dir(output_path)
-
-    output_paths = []
-
-    # iterate over mask files with progress bar
-    for mask_file in tqdm(mask_files, desc="Processing masks", unit="mask"):
-        # extract the filename prefix
-        prefix = strip_nifti_ext(os.path.basename(mask_file)).removesuffix("_mask")
-
-        # construct mask path
-        mask_path = os.path.join(mask_folder, mask_file)
-
-        # find transformation and reference files based on saving mode
-        if saving_mode == "case":
-            # search in case subdirectories: transform_folder/<PREFIX>/
-            transform_file = os.path.join(transform_folder, prefix, f"{prefix}_transformation.tfm")
-            registered_file = os.path.join(registered_folder, prefix, f"{prefix}_registered.nii.gz")
-
-        else:  # saving_mode == "folder"
-            # search directly in folders by prefix matching
-            transform_file = os.path.join(transform_folder, f"{prefix}_transformation.tfm")
-            registered_file = os.path.join(registered_folder, f"{prefix}_registered.nii.gz")
-
-        # check if files exist
-        if not os.path.exists(transform_file):
-            logger.warning("Transformation file not found at '%s', skipping...", transform_file)
-            continue
-
-        if not os.path.exists(registered_file):
-            logger.warning("Reference image not found at '%s', skipping...", registered_file)
-            continue
-
-        # determine output path based on saving mode
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix)
-            ensure_dir(case_output_dir)
-            output_file = os.path.join(case_output_dir, f"{prefix}_registered_mask.nii.gz")
-        else:
-            output_file = os.path.join(output_path, f"{prefix}_registered_mask.nii.gz")
-
-        # register the mask
-        result_path = register_mask(
-            mask_path=mask_path,
-            transform_path=transform_file,
-            registered_path=registered_file,
-            output_path=output_file,
-            is_binary=is_binary,
-            debug=debug,
-        )
-        output_paths.append(result_path)
-
-    logger.info("Mask registration completed for all files in '%s'.", mask_folder)
-
-    return output_paths
-
-
 def register_annotation(
     annotation_path: str,
     transform_path: str,
@@ -1821,7 +1099,8 @@ def register_annotation(
     output_path: str,
     recalculate_bbox: bool = True,
     debug: bool = False,
-) -> str:
+    saving_mode: str = "case",
+) -> Union[str, list[str]]:
     """
     Apply a saved spatial transformation to an annotation and optionally
     recalculate a tight axis-aligned bounding box.
@@ -1874,6 +1153,18 @@ def register_annotation(
     :raises ValueError:
         If the input annotation filename does not end with ``_bbox.nii.gz``.
 
+    ``annotation_path`` may also be a folder; ``transform_path`` and ``registered_path`` are then folders too, and
+    ``output_path`` is a directory. Files are matched by the name without ``_bbox``; a case without its
+    transform or registered image is skipped with a warning. The list of output paths is returned. Files that
+    fail are logged and skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only.
+
+        - ``"case"`` (default): reads ``<folder>/<PREFIX>/<PREFIX>_transformation.tfm`` and
+          ``<PREFIX>_registered.nii.gz``, writes ``output_path/<PREFIX>/<PREFIX>_registered_bbox.nii.gz``.
+        - ``"folder"``: the same files directly in the folders, without the per-case subfolder.
+
     Example
     -------
     >>> from nidataset.preprocessing import register_CTA, register_annotation
@@ -1908,6 +1199,19 @@ def register_annotation(
     ...     debug=True
     ... )
     """
+    if os.path.isdir(annotation_path):
+        return _register_folder(
+            register_annotation,
+            annotation_path,
+            "_bbox",
+            transform_path,
+            registered_path,
+            output_path,
+            saving_mode,
+            "Processing annotations",
+            recalculate_bbox=recalculate_bbox,
+            debug=debug,
+        )
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -1999,192 +1303,3 @@ def _write_lesion_boxes(annotation_path: str, transformation, reference_image, o
     result = sitk.GetImageFromArray(boxes)
     result.CopyInformation(reference_image)
     sitk.WriteImage(result, output_path)
-
-
-def register_annotation_dataset(
-    annotation_folder: str,
-    transform_folder: str,
-    registered_folder: str,
-    output_path: str,
-    recalculate_bbox: bool = True,
-    saving_mode: str = "case",
-    debug: bool = False,
-) -> list:
-    """
-    Apply saved spatial transformations to all annotation files in a dataset folder.
-
-    This function iterates over a folder of annotation volumes (typically bounding
-    box masks) and propagates each annotation through its corresponding registration
-    by resampling it into the space of a previously registered reference image.
-    Optionally, new tight axis-aligned bounding boxes can be recomputed after
-    transformation.
-
-    .. note::
-       - Transformation files must already exist (e.g. generated by
-         ``register_CTA_dataset``)
-       - Annotation filenames are matched to transformations and reference images
-         by filename prefix
-       - Nearest-neighbor interpolation is used to preserve discrete labels
-       - ``recalculate_bbox=True`` is recommended when annotations represent
-         axis-aligned bounding boxes and the registration includes rotations
-       - The folder structure and file lookup depend on ``saving_mode``
-
-       Saving modes:
-       - ``"case"``: transformations and registered images are expected inside
-         per-case subfolders ``<PREFIX>/``
-       - ``"folder"``: transformations and registered images are searched
-         directly in the specified folders by prefix matching
-
-    :param annotation_folder:
-        Path to the directory containing input annotation files (``.nii.gz``),
-        typically encoding bounding boxes or regions of interest.
-
-    :param transform_folder:
-        Path to the directory containing transformation files.
-
-        - If ``saving_mode="case"``:
-          ``transform_folder/<PREFIX>/<PREFIX>_transformation.tfm``
-        - If ``saving_mode="folder"``:
-          ``transform_folder/<PREFIX>_transformation.tfm``
-
-    :param registered_folder:
-        Path to the directory containing registered reference images.
-
-        - If ``saving_mode="case"``:
-          ``registered_folder/<PREFIX>/<PREFIX>_registered.nii.gz``
-        - If ``saving_mode="folder"``:
-          ``registered_folder/<PREFIX>_registered.nii.gz``
-
-    :param output_path:
-        Base output directory where transformed annotations are saved. Created
-        if it does not exist.
-
-        - If ``saving_mode="case"``: creates ``output_path/<PREFIX>/`` for each case
-        - If ``saving_mode="folder"``: saves all outputs directly in
-          ``output_path/``
-
-    :param recalculate_bbox:
-        If ``True``, computes new tight, axis-aligned bounding boxes around the
-        transformed regions.
-        If ``False``, preserves the exact deformed annotation shapes after
-        transformation.
-        Default: ``True``.
-
-    :param saving_mode:
-        Controls how transformations are searched and how outputs are organized.
-
-        - ``"case"`` — per-case subdirectory structure (recommended for datasets)
-        - ``"folder"`` — flat folder structure with prefix-based file matching
-
-    :param debug:
-        If ``True``, prints detailed information and warnings for each processed
-        annotation.
-
-    :raises FileNotFoundError:
-        If ``annotation_folder`` does not exist or contains no ``.nii.gz`` files.
-
-    :raises ValueError:
-        If ``saving_mode`` is not ``"case"`` or ``"folder"``.
-
-    Example
-    -------
-    >>> from nidataset.preprocessing import register_CTA_dataset, register_annotation_dataset
-    >>>
-    >>> # Step 1: register all CTA images (case mode)
-    >>> register_CTA_dataset(
-    ...     nii_folder="scans/",
-    ...     mask_folder="brain_masks/",
-    ...     template_path="template.nii.gz",
-    ...     template_mask_path="template_mask.nii.gz",
-    ...     output_path="registered/",
-    ...     saving_mode="case",
-    ...     cleanup=True
-    ... )
-    >>>
-    >>> # Step 2: propagate lesion annotations using the same transformations
-    >>> register_annotation_dataset(
-    ...     annotation_folder="lesion_bboxes/",
-    ...     transform_folder="registered/",
-    ...     registered_folder="registered/",
-    ...     output_path="registered_lesions/",
-    ...     recalculate_bbox=True,
-    ...     saving_mode="case",
-    ...     debug=True
-    ... )
-    >>>
-    >>> # Alternative: flat folder-based workflow
-    >>> register_annotation_dataset(
-    ...     annotation_folder="lesion_bboxes/",
-    ...     transform_folder="registered/transforms/",
-    ...     registered_folder="registered/registered/",
-    ...     output_path="registered_lesions/",
-    ...     saving_mode="folder"
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # get all NIfTI files in the annotation folder (sorted)
-    annotation_files = list_nifti_files(annotation_folder)
-
-    # validate saving_mode
-    if saving_mode not in ["case", "folder"]:
-        raise ValueError("Error: saving_mode must be either 'case' or 'folder'.")
-
-    # create output directory
-    ensure_dir(output_path)
-
-    output_paths = []
-
-    # iterate over annotation files with progress bar
-    for annotation_file in tqdm(annotation_files, desc="Processing annotations", unit="annotation"):
-        # extract the filename prefix
-        prefix = strip_nifti_ext(os.path.basename(annotation_file)).removesuffix("_bbox")
-
-        # construct annotation path
-        annotation_path = os.path.join(annotation_folder, annotation_file)
-
-        # find transformation and reference files based on saving mode
-        if saving_mode == "case":
-            # search in case subdirectories: transform_folder/<PREFIX>/
-            transform_file = os.path.join(transform_folder, prefix, f"{prefix}_transformation.tfm")
-            registered_file = os.path.join(registered_folder, prefix, f"{prefix}_registered.nii.gz")
-
-        else:  # saving_mode == "folder"
-            # search directly in folders by prefix matching
-            transform_file = os.path.join(transform_folder, f"{prefix}_transformation.tfm")
-            registered_file = os.path.join(registered_folder, f"{prefix}_registered.nii.gz")
-
-        # check if files exist
-        if not os.path.exists(transform_file):
-            logger.warning("Transformation file not found at '%s', skipping...", transform_file)
-            continue
-
-        if not os.path.exists(registered_file):
-            logger.warning("Reference image not found at '%s', skipping...", registered_file)
-            continue
-
-        # determine output path based on saving mode
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix)
-            ensure_dir(case_output_dir)
-            output_file = os.path.join(case_output_dir, f"{prefix}_registered_bbox.nii.gz")
-        else:
-            output_file = os.path.join(output_path, f"{prefix}_registered_bbox.nii.gz")
-
-        # register the annotation
-        result_path = register_annotation(
-            annotation_path=annotation_path,
-            transform_path=transform_file,
-            registered_path=registered_file,
-            output_path=output_file,
-            recalculate_bbox=recalculate_bbox,
-            debug=debug,
-        )
-        output_paths.append(result_path)
-
-    logger.info("Annotation registration completed for all files in '%s'.", annotation_folder)
-
-    return output_paths

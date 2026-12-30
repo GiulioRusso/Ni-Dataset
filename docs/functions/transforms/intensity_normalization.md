@@ -13,11 +13,11 @@ Normalize the intensity values of a 3D NIfTI volume using z-score, min-max, perc
 intensity_normalization(
     nii_path: str,
     output_path: str,
-    method: str = 'zscore',
+    method: str = "zscore",
     percentile_range: tuple[float, float] = (1.0, 99.0),
     reference_path: Optional[str] = None,
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -46,7 +46,7 @@ Floating point results are stored as float32.
 
 | Name               | Type             | Default      | Description                                                                      |
 |--------------------|------------------|--------------|----------------------------------------------------------------------------------|
-| `nii_path`         | `str`            | *required*   | Path to the input `.nii.gz` file.                                               |
+| `nii_path`         | `str`            | *required*   | Path to the input `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `output_path`      | `str`            | *required*   | Directory where the normalized volume will be saved.                            |
 | `method`           | `str`            | `"zscore"`   | Normalization method: `"zscore"`, `"minmax"`, `"percentile"`, or `"histogram"`. |
 | `percentile_range` | `Tuple[float, float]` | `(1.0, 99.0)` | Low and high percentile values for the `"percentile"` method.               |
@@ -57,6 +57,8 @@ Floating point results are stored as float32.
 
 `str` – Path to the saved normalized file.
 
+A folder input returns `list[str]`: the saved paths, one per processed file.
+
 ## Output File
 
 The normalized volume is saved as:
@@ -65,6 +67,16 @@ The normalized volume is saved as:
 ```
 
 **Example**: Input `scan_001.nii.gz` → Output `scan_001_normalized.nii.gz`
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import intensity_normalization
+
+intensity_normalization("scans/", "out/", method="zscore")
+```
 
 ## Exceptions
 

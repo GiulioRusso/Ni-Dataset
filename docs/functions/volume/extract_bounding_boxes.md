@@ -16,8 +16,9 @@ extract_bounding_boxes(
     voxel_size: Optional[tuple] = None,
     volume_threshold: float = 1000.0,
     mask_value: int = 1,
-    debug: bool = False
-) -> str
+    debug: bool = False,
+    save_stats: bool = True
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -41,16 +42,19 @@ The output is useful for:
 
 | Name               | Type    | Default           | Description                                                                                          |
 |--------------------|---------|-------------------|------------------------------------------------------------------------------------------------------|
-| `mask_path`        | `str`   | *required*        | Path to the input segmentation mask in `.nii.gz` or `.nii` format.                                            |
+| `mask_path`        | `str`   | *required*        | Path to the input segmentation mask in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path`      | `str`   | *required*        | Directory where the bounding box mask will be saved. Created automatically if it doesn't exist.     |
 | `voxel_size`       | `tuple` | `None`            | Voxel size in mm used for volumes. `None` uses the spacing in the mask header. |
 | `volume_threshold` | `float` | `1000.0`          | Minimum component volume in mm³ required to generate a bounding box.                                |
 | `mask_value`       | `int`   | `1`               | Integer label value in the mask representing the target region to analyze.                          |
 | `debug`            | `bool`  | `False`           | If `True`, prints detailed information about detected components and output path.                   |
+| `save_stats` | `bool` | `True` | Folder input only. Saves `bounding_boxes_stats.csv` in `output_path` (`FILENAME`, `NUM_BOUNDING_BOXES`, and a total row). |
 
 ## Returns
 
 `str` – Path to the saved bounding box mask.
+
+A folder input returns `list[str]`: the saved paths, one per processed file.
 
 ## Output File
 
@@ -96,6 +100,16 @@ Each disconnected region with the specified `mask_value` is treated as a separat
 - **Empty mask**: No components result in an empty output mask
 
 Bounding boxes are the minimal axis-aligned rectangles that completely contain each component.
+
+## Folder input
+
+`mask_path` may be a folder: every mask in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import extract_bounding_boxes
+
+extract_bounding_boxes("masks/", "out/", volume_threshold=100)
+```
 
 ## Exceptions
 

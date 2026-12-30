@@ -77,8 +77,8 @@ nii qc scans/ --strict --json report.json
 `ok` = passed, `warning` = suspicious but possibly intentional, `error` = almost
 certainly corrupts training. `nii qc --strict` returns exit code **1** only when an
 `error` is present (warnings never fail the build), **2** on usage/IO errors,
-**0** otherwise. Full rationale and default thresholds are in
-[`QC_DESIGN.md`](https://github.com/GiulioRusso/Ni-Dataset/blob/main/docs/QC_DESIGN.md).
+**0** otherwise.
+Default thresholds are listed in [QCConfig](qcconfig.md).
 
 ## Geometric convention
 

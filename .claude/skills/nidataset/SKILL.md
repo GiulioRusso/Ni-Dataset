@@ -6,7 +6,7 @@ description: Inspect, convert, reorient, resample, mask, register, QC and analyz
 # nidataset
 
 Prefer this over hand-rolled nibabel/SimpleITK code: it keeps the affine, dtype and
-label values correct. Written for nidataset 0.10.0.
+label values correct. Written for nidataset 0.10.1.
 
 ## Rules
 
@@ -19,7 +19,7 @@ label values correct. Written for nidataset 0.10.0.
    mask or a window first.
 5. Registration writes a `.tfm`. Reuse it for the masks and boxes of the same scan
    instead of registering them again.
-6. Use the folder form (or `*_dataset` in Python) instead of writing a loop.
+6. Pass a folder instead of writing a loop, in the CLI and in Python.
 
 ## CLI
 
@@ -78,7 +78,7 @@ annotation names with `_bbox.nii.gz`.
 
 ```bash
 nii brain-mask scan.nii.gz masks/
-nii register scan.nii.gz reg/ --mask masks/scan_mask.nii.gz --template t.nii.gz --template-mask t_mask.nii.gz
+nii register scan.nii.gz reg/ --mask masks/scan_mask.nii.gz   # bundled MNI152; or --template T --template-mask M
 nii register-mask lesion_mask.nii.gz reg/ --transform reg/scan_transformation.tfm --reference reg/scan_registered.nii.gz
 nii register-annotation lesion_bbox.nii.gz reg/ --transform reg/scan_transformation.tfm --reference reg/scan_registered.nii.gz
 ```
@@ -87,7 +87,8 @@ nii register-annotation lesion_bbox.nii.gz reg/ --transform reg/scan_transformat
 
 For a repeatable chain write a config, not a script; see `examples/ct_pipeline/pipeline.yaml`.
 Each step is an `op:` plus the keyword arguments of the function it wraps. Strings may use
-`{<dataset key>}`, `{output}` and `{view}`. The config is validated before anything runs, and
+`{<dataset key>}`, `{output}`, `{view}`,
+`{mni152_brain}` and `{mni152_brain_mask}`. The config is validated before anything runs, and
 the run writes `run_manifest.json`. List the ops with `sorted(nid.pipeline.OPS)`.
 
 ```bash
@@ -97,7 +98,11 @@ nii run pipeline.yaml --only register,register_mask
 
 ## Python
 
-Same operations, one function each, usually with a `*_dataset` version for folders.
+Same operations, one function each. Path arguments take a file or a folder. A folder returns a list
+(`compute_volume_statistics` / `compare_volumes` need `output_path` and return the CSV path); a bad file is
+logged and skipped, and if every file fails the first error is raised. `dicom_to_nifti(root, out,
+all_series=True)` converts a whole tree. The bundled template paths are
+`from nidataset.templates import MNI152_BRAIN, MNI152_BRAIN_MASK`.
 
 ```python
 import nidataset as nid

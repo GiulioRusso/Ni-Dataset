@@ -38,9 +38,9 @@ def test_compare_volumes_metrics(pair):
     assert res["jaccard"] == pytest.approx(48 / 80)
 
 
-def test_compare_volumes_dataset_csv(pair, tmp_path):
+def test_compare_volumes_folder_csv(pair, tmp_path):
     a, b = pair
-    out = nid.compare_volumes_dataset(os.path.dirname(a), os.path.dirname(b), str(tmp_path / "o"))
+    out = nid.compare_volumes(os.path.dirname(a), os.path.dirname(b), output_path=str(tmp_path / "o"))
     df = pd.read_csv(out)
     assert len(df) == 1 and df["DICE"].iloc[0] == pytest.approx(0.75)
 
@@ -52,7 +52,7 @@ def test_volume_statistics(pair, tmp_path):
     assert stats["mean"] == pytest.approx(64 / 1000)
     masked = nid.compute_volume_statistics(a, mask_path=a)
     assert masked["mean"] == 1.0 and masked["std"] == 0.0
-    out = nid.compute_volume_statistics_dataset(os.path.dirname(a), str(tmp_path / "o"))
+    out = nid.compute_volume_statistics(os.path.dirname(a), output_path=str(tmp_path / "o"))
     assert len(pd.read_csv(out)) == 1
 
 
@@ -149,7 +149,7 @@ def test_windowing(ct_dataset, tmp_path):
     assert raw.min() >= 30 and raw.max() <= 50
     with pytest.raises(ValueError):
         nid.windowing(src, str(tmp_path / "c"), preset="nope")
-    assert len(nid.windowing_dataset(ct_dataset["images"], str(tmp_path / "d"), preset="stroke")) == 2
+    assert len(nid.windowing(ct_dataset["images"], str(tmp_path / "d"), preset="stroke")) == 2
 
 
 def test_resample_to_reference_and_apply_transform(ct_dataset, tmp_path):
@@ -157,7 +157,7 @@ def test_resample_to_reference_and_apply_transform(ct_dataset, tmp_path):
     ref = save_nifti(tmp_path / "ref.nii.gz", np.zeros((20, 20, 16), np.float32), np.diag([2, 2, 3, 1.0]))
     out = nid.resample_to_reference(src, ref, str(tmp_path / "r"), interpolation="nearest")
     assert nib.load(out).shape == (20, 20, 16)
-    assert len(nid.resample_to_reference_dataset(ct_dataset["images"], ref, str(tmp_path / "rd"))) == 2
+    assert len(nid.resample_to_reference(ct_dataset["images"], ref, str(tmp_path / "rd"))) == 2
 
     tfm = str(tmp_path / "identity.tfm")
     sitk.WriteTransform(sitk.Euler3DTransform(), tfm)
@@ -175,7 +175,7 @@ def test_numpy_roundtrip(ct_dataset, tmp_path, compressed):
 
 
 def test_rescale_dataset(ct_dataset, tmp_path):
-    outs = nid.rescale_intensity_dataset(ct_dataset["images"], str(tmp_path / "o"), out_min=-1, out_max=1)
+    outs = nid.rescale_intensity(ct_dataset["images"], str(tmp_path / "o"), out_min=-1, out_max=1)
     assert [round(float(_data(p).max()), 4) for p in outs] == [1.0, 1.0]
 
 
@@ -187,7 +187,7 @@ def test_bounding_boxes_from_mask(ct_dataset, tmp_path):
     out = nid.extract_bounding_boxes(ann, str(tmp_path / "o"), voxel_size=(1, 1, 1), volume_threshold=10)
     nz = np.argwhere(_data(out) > 0)
     assert tuple(nz.min(0)) == (12, 12, 12) and tuple(nz.max(0)) == (19, 19, 19)
-    outs = nid.extract_bounding_boxes_dataset(
+    outs = nid.extract_bounding_boxes(
         ct_dataset["annotations"], str(tmp_path / "d"), voxel_size=(1, 1, 1), volume_threshold=10
     )
     assert len(outs) == 2
@@ -209,7 +209,7 @@ def test_brain_mask_and_heatmap(ct_dataset, tmp_path):
     clean[15:20, 15:20, 15:20] = 70.0
     auto = _data(nid.generate_brain_mask(save_nifti(tmp_path / "clean.nii.gz", clean), str(tmp_path / "a")))
     assert (auto == truth).mean() > 0.99
-    assert len(nid.generate_brain_mask_dataset(ct_dataset["images"], str(tmp_path / "md"), threshold=(20, 100))) == 2
+    assert len(nid.generate_brain_mask(ct_dataset["images"], str(tmp_path / "md"), threshold=(20, 100))) == 2
 
     heat = _data(nid.generate_heatmap_volume(ct_dataset["annotations"], str(tmp_path / "h")))
     assert heat.shape == (40, 40, 32) and heat.max() > 0
@@ -219,14 +219,14 @@ def test_swap_views_and_crop_pad_dataset(ct_dataset, tmp_path):
     src = os.path.join(ct_dataset["images"], "case01.nii.gz")
     swapped = nib.load(nid.swap_nifti_views(src, str(tmp_path / "s"), "axial", "coronal"))
     assert sorted(swapped.shape) == sorted((40, 40, 32))
-    outs = nid.crop_and_pad_dataset(ct_dataset["images"], str(tmp_path / "c"), target_shape=(36, 36, 30))
+    outs = nid.crop_and_pad(ct_dataset["images"], str(tmp_path / "c"), target_shape=(36, 36, 30))
     assert all(nib.load(p).shape == (36, 36, 30) for p in outs)
 
 
 def test_extracted_volume_boxes_draw_back_onto_the_annotation(ct_dataset, tmp_path):
     # extract_annotations (volume/box) -> draw_3D_boxes must reproduce the original box.
     ann = os.path.join(ct_dataset["annotations"], "case01_bbox.nii.gz")
-    (csv,) = nid.extract_annotations(ann, str(tmp_path / "csv"), saving_mode="volume", data_mode="box")
+    (csv,) = nid.extract_annotations(ann, str(tmp_path / "csv"), extraction_mode="volume", data_mode="box")
     boxes = pd.read_csv(csv)
     # axial box CSV stores 2D X = Y_3D, 2D Y = X_3D; map back to volume axes
     boxes = boxes.rename(columns={"X_MIN": "Y_MIN", "Y_MIN": "X_MIN", "X_MAX": "Y_MAX", "Y_MAX": "X_MAX"})

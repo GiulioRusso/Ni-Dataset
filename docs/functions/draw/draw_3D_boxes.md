@@ -31,8 +31,6 @@ Common use cases include:
 
 The output is saved as `<FILENAME>_boxes.nii.gz` and can be loaded in any NIfTI viewer for visualization.
 
-<br><img src="../../images/draw-3D-boxes.png" width="100%"><br>
-
 ## Parameters
 
 | Name                       | Type           | Default    | Description                                                                                          |
@@ -59,12 +57,10 @@ The input dataframe must contain these columns:
 
 **Important**: Coordinates must be in voxel space (0-indexed) matching the reference image dimensions.
 `MIN` and `MAX` are both **inclusive**: a box with `X_MIN=5, X_MAX=9` covers voxels 5–9. This is the
-same convention used by [`extract_annotations`](../slices/extract_annotations.md) (`saving_mode="volume"`,
+same convention used by [`extract_annotations`](../slices/extract_annotations.md) (`extraction_mode="volume"`,
 `data_mode="box"`), [`extract_bounding_boxes`](../volume/extract_bounding_boxes.md) and
 [`dataset_annotations_info`](../utility/dataset_annotations_info.md), so their boxes can be drawn back unchanged.
-
-> **Changed in 0.9.0:** `MAX` was previously treated as exclusive (boxes were one voxel short on
-> every axis), and a negative `MIN` wrapped around to the opposite side of the volume.
+Boxes reaching outside the volume are clipped to it.
 
 ## Returns
 

@@ -17,7 +17,7 @@ rescale_intensity(
     in_min: Optional[float] = None,
     in_max: Optional[float] = None,
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -35,7 +35,7 @@ The output is saved as `<PREFIX>_rescaled.nii.gz` in `float32`.
 
 | Name          | Type    | Default    | Description                                                |
 |---------------|---------|------------|------------------------------------------------------------|
-| `nii_path`    | `str`   | *required* | Path to the input `.nii.gz` file.                         |
+| `nii_path`    | `str`   | *required* | Path to the input `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`   | *required* | Directory where the rescaled volume is saved.             |
 | `out_min`     | `float` | `0.0`      | Lower bound of the output range.                          |
 | `out_max`     | `float` | `1.0`      | Upper bound of the output range.                          |
@@ -47,11 +47,25 @@ The output is saved as `<PREFIX>_rescaled.nii.gz` in `float32`.
 
 `str` – Path to the saved rescaled file.
 
+A folder input returns `list[str]`: the saved paths, one per processed file.
+
 ## Output File
 
 ```
 <PREFIX>_rescaled.nii.gz
 ```
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import rescale_intensity
+
+rescale_intensity("scans/", "out/", out_min=0, out_max=1, in_min=-1000, in_max=1000)
+```
+
+With `in_min`/`in_max` left as `None`, each file is scaled by its own range; set them to treat all files alike.
 
 ## Exceptions
 

@@ -22,9 +22,9 @@ def test_brain_mask_then_apply_mask_chain(ct_dataset):
             "dataset": {"images": "data/images"},
             "output": "out",
             "steps": [
-                {"op": "brain_mask", "nii_folder": "{images}", "threshold": [10, 200], "closing_radius": 1},
-                {"op": "apply_mask", "nii_folder": "{images}", "mask_folder": "{output}/brain_mask"},
-                {"op": "stats", "nii_folder": "{output}/apply_mask", "name": "statistics"},
+                {"op": "brain_mask", "nii_path": "{images}", "threshold": [10, 200], "closing_radius": 1},
+                {"op": "apply_mask", "nii_path": "{images}", "mask_path": "{output}/brain_mask"},
+                {"op": "stats", "nii_path": "{output}/apply_mask", "name": "statistics"},
             ],
         },
         base_dir=ct_dataset["root"],
@@ -47,8 +47,8 @@ def test_geometry_label_and_dicom_ops(tmp_path):
             "output": "out",
             "steps": [
                 {"op": "from_dicom", "dicom_folder": "dcm"},
-                {"op": "remap_labels", "nii_folder": "in", "mapping": {"2": 1}},
-                {"op": "resample_spacing", "nii_folder": "in", "spacing": [2, 2, 2], "interpolation": "nearest"},
+                {"op": "remap_labels", "nii_path": "in", "mapping": {"2": 1}},
+                {"op": "resample_spacing", "nii_path": "in", "spacing": [2, 2, 2], "interpolation": "nearest"},
             ],
         },
         base_dir=str(tmp_path),

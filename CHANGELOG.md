@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor bumps may add features).
 
+## [0.10.1] - 2026-12-30
+
+### Changed (breaking)
+Every `*_dataset` function is gone (`split_dataset` and `check_dataset` stay): the function without
+the suffix takes a NIfTI file or a folder. Update your imports and these arguments:
+
+| 0.10.0 | 0.10.1 |
+|--------|--------|
+| `X_dataset(nii_folder, ...)` | `X(nii_path, ...)` with a folder |
+| `nii_folder`, `mask_folder` | `nii_path`, `mask_path` |
+| `nii_folder_a`, `nii_folder_b` | `nii_path_a`, `nii_path_b` |
+| `annotation_folder`, `transform_folder`, `registered_folder` | `annotation_path`, `transform_path`, `registered_path` |
+| `extract_annotations(saving_mode="slice"/"volume")` | `extraction_mode="slice"/"volume"`; `saving_mode="case"/"view"` is for folders only |
+| `extract_slices_dataset`, `extract_annotations_dataset`, `overlay_mask_on_volume_dataset` returning a count | a flat list of saved paths |
+| `dicom_to_nifti_dataset(root, out)` | `dicom_to_nifti(root, out, all_series=True)` |
+
+- Pipeline files use the same argument names (`nii_path`, `mask_path`, ...).
+- `compute_volume_statistics` and `compare_volumes` on folders need `output_path` and return the CSV path.
+- A folder input logs and skips a bad file; if every file fails, the first error is raised
+  (`nii` exits `2`, was `1`).
+
+### Added
+- Bundled MNI152 template (ICBM 2009c Nonlinear Asymmetric, brain only) and its mask:
+  `nidataset.templates.MNI152_BRAIN` / `MNI152_BRAIN_MASK`. McGill licence, see
+  `nidataset/data/LICENSE-MNI152.txt`.
+- `nii register`: `--template` and `--template-mask` default to the bundled pair.
+- Pipeline placeholders `{mni152_brain}` and `{mni152_brain_mask}`.
+
+### Removed
+- Screenshots made from real scans in the documentation.
+
 ## [0.10.0] - 2026-12-27
 
 ### Changed
@@ -36,16 +67,13 @@ These change the results of existing workflows. Check them before rerunning.
 - `nii` folder commands exit `1` when some files failed or were skipped.
 - A pipeline step that produces no outputs now fails.
 
-### Removed
-- The `niqc` command. Use `nii qc`: same options, output and exit codes.
-
 ### Added
 - `nii` commands: `info`, `reorient`, `window`, `normalize`, `resample`, `resample-to`,
   `apply-transform`, `crop-pad`, `apply-mask`, `remap-labels`, `brain-mask`, `bbox`,
   `stats`, `compare`, `split`, `slices`, `annotations`, `mip`, `overlay`, `skull-strip`,
   `register`, `register-mask`, `register-annotation`, `to-numpy`, `from-numpy`;
   `from-dicom` gains `--series-uid`, `--all` and `--list`.
-- `nii qc`: quality control from the main command, replacing `niqc`.
+- `nii qc`: quality control from the main command.
 - Functions: `volume_info`, `reorient`, `reorient_dataset`, `resample_to_spacing`,
   `resample_to_spacing_dataset`, `list_dicom_series`, `dicom_to_nifti_dataset`,
   `apply_mask`, `apply_mask_dataset`, `remap_labels`, `remap_labels_dataset`.
@@ -75,13 +103,13 @@ These change the results of existing workflows. Check them before rerunning.
   before and after every step.
 - Views warn when the array axes are not (left-right, back-front, down-up).
 
-## [0.9.1] - 2026-10-17
+## 0.9.1 - 2026-10-17
 
 ### Changed
 - PyPI metadata lists only `Programming Language :: Python :: 3` instead of
   each minor version; `requires-python = ">=3.9"` is unchanged.
 
-## [0.9.0] - 2026-10-15
+## 0.9.0 - 2026-10-15
 
 ### Added
 - `nidataset.pipeline`: config-driven pipelines. Describe a dataset and ordered
@@ -128,9 +156,8 @@ These change the results of existing workflows. Check them before rerunning.
 
 ### Added
 - `nii` CLI: rotate, flip, crop, crop-to-content, rescale, DICOM conversion, preview.
-- `nidataset.qc` quality-control module and `niqc` CLI.
+- `nidataset.qc` quality-control module and its CLI.
 
-[0.10.0]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.9.1...v0.10.0
-[0.9.1]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.9.0...v0.9.1
-[0.9.0]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.8.0...v0.9.0
+[0.10.1]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.10.0...v0.10.1
+[0.10.0]: https://github.com/GiulioRusso/Ni-Dataset/releases/tag/v0.10.0
 [0.8.0]: https://github.com/GiulioRusso/Ni-Dataset/compare/v0.7.0...v0.8.0

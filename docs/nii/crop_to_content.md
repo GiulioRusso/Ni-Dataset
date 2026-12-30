@@ -15,7 +15,7 @@ crop_to_content(
     threshold: Optional[float] = None,
     margin: int = 0,
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -31,7 +31,7 @@ The output is saved as `<PREFIX>_content.nii.gz`.
 
 | Name          | Type    | Default    | Description                                                        |
 |---------------|---------|------------|--------------------------------------------------------------------|
-| `nii_path`    | `str`   | *required* | Path to the input `.nii.gz` file.                                 |
+| `nii_path`    | `str`   | *required* | Path to the input `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`   | *required* | Directory where the cropped volume is saved.                      |
 | `threshold`   | `float` | `None`     | Foreground cutoff. `None` keeps all non-zero voxels.              |
 | `margin`      | `int`   | `0`        | Voxels of padding kept around the box (clamped to bounds).        |
@@ -41,11 +41,25 @@ The output is saved as `<PREFIX>_content.nii.gz`.
 
 `str` – Path to the saved cropped file.
 
+A folder input returns `list[str]`: the saved paths, one per processed file.
+
 ## Output File
 
 ```
 <PREFIX>_content.nii.gz
 ```
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import crop_to_content
+
+crop_to_content("scans/", "out/", margin=2)
+```
+
+Each file is cropped to its own foreground box, so output shapes may differ.
 
 ## Exceptions
 

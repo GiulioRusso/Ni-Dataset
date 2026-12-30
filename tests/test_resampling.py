@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from conftest import AFFINE, save_nifti
 
-from nidataset.preprocessing import resample_to_spacing, resample_to_spacing_dataset, resampling, resampling_dataset
+from nidataset.preprocessing import resample_to_spacing, resampling
 
 SHAPE = (14, 12, 10)
 
@@ -91,10 +91,10 @@ def test_dataset_versions(tmp_path):
     for name in ("a", "b"):
         save_nifti(tmp_path / "in" / f"{name}.nii.gz", np.eye(4, dtype=np.uint8)[:, :, None].repeat(4, 2))
     folder = str(tmp_path / "in")
-    outs = resample_to_spacing_dataset(folder, str(tmp_path / "s"), 2.0, "nearest")
+    outs = resample_to_spacing(folder, str(tmp_path / "s"), 2.0, "nearest")
     assert len(outs) == 2
-    outs += resampling_dataset(folder, str(tmp_path / "r"), (8, 8, 8), "folder", False, "nearest")
+    outs += resampling(folder, str(tmp_path / "r"), (8, 8, 8), saving_mode="folder", interpolation="nearest")
     assert all(set(np.unique(np.asarray(nib.load(p).dataobj))) <= {0, 1} for p in outs)
     with pytest.raises(ValueError):
-        resample_to_spacing_dataset(folder, str(tmp_path / "s"), interpolation="cubic")
+        resample_to_spacing(folder, str(tmp_path / "s"), interpolation="cubic")
     np.testing.assert_allclose(nib.load(outs[0]).affine[:3, :3], np.diag([1, -1, 1]) * np.abs(AFFINE[0, 0]))

@@ -16,7 +16,7 @@ generate_brain_mask(
     threshold: Optional[tuple] = None,
     closing_radius: int = 3,
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -30,14 +30,11 @@ This function creates a binary mask that isolates brain tissue from background a
 
 The result is a clean, connected binary mask suitable for skull stripping, region of interest extraction, or preprocessing pipelines.
 
-<br> <img src="../../images/brain-mask-1.png" width="100%"> <br>
-<br> <img src="../../images/brain-mask-2.png" width="100%"> <br>
-
 ## Parameters
 
 | Name             | Type              | Default | Description                                                                                          |
 |------------------|-------------------|---------|------------------------------------------------------------------------------------------------------|
-| `nii_path`       | `str`             | *required* | Path to the input medical volume in `.nii.gz` or `.nii` format.                                             |
+| `nii_path`       | `str`             | *required* | Path to the input medical volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path`    | `str`             | *required* | Directory where the brain mask will be saved. Created automatically if it doesn't exist.          |
 | `threshold`      | `tuple` or `None` | `None`  | Intensity range `(low, high)` for segmentation. If `None`, uses automatic Otsu thresholding.        |
 | `closing_radius` | `int`             | `3`     | Radius in voxels for morphological closing to refine mask boundaries.                                |
@@ -46,6 +43,8 @@ The result is a clean, connected binary mask suitable for skull stripping, regio
 ## Returns
 
 `str` – Path to the saved mask.
+
+A folder input returns `list[str]`: the saved paths, one per processed file.
 
 ## Output File
 
@@ -133,6 +132,16 @@ brain_mask = labeled == largest_component_label
 ```
 
 This removes disconnected artifacts, noise, and small false positives.
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import generate_brain_mask
+
+generate_brain_mask("scans/", "masks/", threshold=(20, 100))
+```
 
 ## Exceptions
 

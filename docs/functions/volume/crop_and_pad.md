@@ -14,8 +14,9 @@ crop_and_pad(
     nii_path: str,
     output_path: str,
     target_shape: tuple = (128, 128, 128),
-    debug: bool = False
-) -> str
+    debug: bool = False,
+    save_stats: bool = False
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -28,8 +29,6 @@ This function standardizes medical imaging volumes by removing empty space and e
 
 The output is saved with the suffix `_cropped_padded.nii.gz`.
 
-<br><img src="../../images/crop-and-pad.png" width="100%"><br>
-
 Label values are preserved exactly, so it is safe on segmentation masks.
 
 Only voxels above 0 count as content, and padding is filled with 0. On raw CT in HU (air at -1000)
@@ -39,14 +38,17 @@ this cuts dark tissue and pads with the value of water: apply a brain mask or `w
 
 | Name           | Type    | Default           | Description                                                                                     |
 |----------------|---------|-------------------|-------------------------------------------------------------------------------------------------|
-| `nii_path`     | `str`   | *required*        | Path to the input volume in `.nii.gz` or `.nii` format.                                                  |
+| `nii_path`     | `str`   | *required*        | Path to the input volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path`  | `str`   | *required*        | Directory where the processed scan will be saved. Created automatically if it doesn't exist.   |
 | `target_shape` | `tuple` | `(128, 128, 128)` | Desired output shape `(X, Y, Z)` after cropping and padding.                                   |
 | `debug`        | `bool`  | `False`           | If `True`, prints detailed shape information and output file path to console.                  |
+| `save_stats` | `bool` | `False` | Folder input only. Saves `crop_pad_stats.csv` in `output_path` (`FILENAME`, `ORIGINAL_SHAPE`, `FINAL_SHAPE`). |
 
 ## Returns
 
 `str` – Path to the saved file.
+
+A folder input returns `list[str]`: the saved paths, one per processed file.
 
 ## Output File
 
@@ -57,6 +59,16 @@ The processed volume is saved as:
 where `<PREFIX>` is the original filename without the `.nii.gz` extension.
 
 **Example**: Input `case_01.nii.gz` → Output `case_01_cropped_padded.nii.gz`
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import crop_and_pad
+
+crop_and_pad("scans/", "out/", target_shape=(128, 128, 128), save_stats=True)
+```
 
 ## Exceptions
 

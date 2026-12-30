@@ -35,8 +35,6 @@ This is useful for:
 - Creating figures for presentations or papers
 - Debugging annotation extraction pipelines
 
-<br><img src="../../images/draw-2D-annotation.png" width="100%"><br>
-
 ## Parameters
 
 | Name              | Type   | Default | Description                                                                                          |

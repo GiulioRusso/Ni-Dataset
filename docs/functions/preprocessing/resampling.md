@@ -15,8 +15,9 @@ resampling(
     output_path: str,
     desired_volume: tuple,
     debug: bool = False,
-    interpolation: str = 'bspline'
-) -> str
+    interpolation: str = "bspline",
+    saving_mode: str = "case"
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -36,24 +37,24 @@ This is essential for:
 - Preparing data for fixed-size network inputs
 - Balancing detail and processing speed
 
-<br><img src="../../images/resampled-1.png" width="100%"><br>
-<br><img src="../../images/resampled-2.png" width="100%"><br>
-
-The field of view is preserved exactly: only the number of voxels (and so the spacing) changes. For a target spacing in mm use [`resample_to_spacing`](resample_to_spacing.html).
+The field of view is preserved exactly: only the number of voxels (and so the spacing) changes. For a target spacing in mm use [`resample_to_spacing`](resample_to_spacing.md).
 
 ## Parameters
 
 | Name             | Type    | Default    | Description                                                                                          |
 |------------------|---------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`       | `str`   | *required* | Path to the input volume in `.nii.gz` or `.nii` format.                                                       |
+| `nii_path`       | `str`   | *required* | Path to the input volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path`    | `str`   | *required* | Directory where the resampled volume will be saved. Created automatically if it doesn't exist.      |
 | `desired_volume` | `tuple` | *required* | Target volume size as `(X, Y, Z)`. Must contain exactly three integers.                            |
 | `debug`          | `bool`  | `False`    | If `True`, prints the output file path.                                                             |
 | `interpolation` | `str` | `"bspline"` | `"bspline"`, `"linear"` or `"nearest"`. Use `"nearest"` for masks and label maps. |
+| `saving_mode` | `str` | `"case"` | Folder input only. `"case"` creates a subfolder per image, `"folder"` saves all in `output_path`. |
 
 ## Returns
 
 `str` – Path to the resampled file.
+
+A folder input returns `list[str]`: the saved paths, one per processed file.
 
 ## Output File
 
@@ -134,6 +135,16 @@ Choose `desired_volume` based on your requirements:
 - Common in medical imaging due to slice thickness
 - Matches typical CT/MRI acquisition patterns
 - Reduces computational cost in slice direction
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import resampling
+
+resampling("scans/", "out/", desired_volume=(128, 128, 128), saving_mode="folder")
+```
 
 ## Exceptions
 

@@ -22,10 +22,13 @@ from typing import Any, Callable
 
 from .._helpers import ensure_dir
 from .._version import __version__
-from .registry import OPS, REQUIRES
+from ..templates import MNI152_BRAIN, MNI152_BRAIN_MASK
+from .registry import COUNTED, OPS, REQUIRES
 from .schema import PipelineConfig, PipelineConfigError
 
 MANIFEST_NAME = "run_manifest.json"
+# Placeholders every config has; a dataset key of the same name wins.
+BUILTINS = {"mni152_brain": MNI152_BRAIN, "mni152_brain_mask": MNI152_BRAIN_MASK}
 
 _FSL_HINT = (
     "Install FSL (https://fsl.fmrib.ox.ac.uk/fsl/docs/#/install/index) and make sure $FSLDIR/bin is on "
@@ -79,7 +82,7 @@ def plan(cfg: PipelineConfig) -> list[Call]:
             continue
 
         for view in step.views or [None]:
-            ctx = {**cfg.dataset, "output": cfg.output}
+            ctx = {**BUILTINS, **cfg.dataset, "output": cfg.output}
             if view:
                 ctx["view"] = view
             kwargs: dict[str, Any] = {}
@@ -222,6 +225,8 @@ def run_pipeline(
             manifest.update(status="failed", finished=_now())
             write()
             raise PipelineError(f"step '{call.step}' ({call.op}{view}) failed: {exc}") from exc
+        if call.op in COUNTED:
+            result = len(result)  # 0 is fine, e.g. no lesions
         out = call.kwargs["output_path"]
         entry.update(
             status="ok",

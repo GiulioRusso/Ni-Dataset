@@ -10,6 +10,7 @@ from conftest import EXAMPLE_DIR
 import nidataset as nid
 from nidataset.cli import main as nii_main
 from nidataset.pipeline import OPS, PipelineConfig, PipelineConfigError, PipelineError, plan, run_pipeline
+from nidataset.templates import MNI152_BRAIN, MNI152_BRAIN_MASK
 
 
 def _cfg(tmp_path, steps, **extra):
@@ -51,9 +52,9 @@ def test_plan_reports_all_problems_before_running(tmp_path):
         tmp_path,
         [
             {"op": "no_such_op"},
-            {"op": "mip", "nii_folder": "{images}", "bogus_kwarg": 1},
-            {"op": "resample", "nii_folder": "{images}"},  # missing desired_volume
-            {"op": "extract_slices", "nii_folder": "{nope}"},
+            {"op": "mip", "nii_path": "{images}", "bogus_kwarg": 1},
+            {"op": "resample", "nii_path": "{images}"},  # missing desired_volume
+            {"op": "extract_slices", "nii_path": "{nope}"},
             {"op": "qc_volume", "nii_path": str(tmp_path / "missing.nii.gz")},
             {"op": "qc_dataset", "views": ["axial"], "dataset_path": "{images}"},
         ],
@@ -72,7 +73,7 @@ def test_plan_reports_all_problems_before_running(tmp_path):
 
 def test_plan_requires_fsl_for_skull_strip(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
-    cfg = _cfg(tmp_path, [{"op": "skull_strip", "nii_folder": "{images}"}])
+    cfg = _cfg(tmp_path, [{"op": "skull_strip", "nii_path": "{images}"}])
     with pytest.raises(PipelineConfigError, match=r"needs \['fslmaths', 'bet'\].*Install FSL"):
         plan(cfg)
 
@@ -84,13 +85,28 @@ def test_inputs_under_output_may_not_exist_yet(tmp_path):
     assert call.kwargs["output_path"] == str(tmp_path / "out" / "qc_volume")
 
 
+def test_mni152_placeholders_and_dataset_override(tmp_path):
+    step = {
+        "op": "register",
+        "nii_path": "{images}",
+        "mask_path": "{images}",
+        "template_path": "{mni152_brain}",
+        "template_mask_path": "{mni152_brain_mask}",
+    }
+    (call,) = plan(_cfg(tmp_path, [step]))  # path-exists validation passes on the bundled files
+    assert (call.kwargs["template_path"], call.kwargs["template_mask_path"]) == (MNI152_BRAIN, MNI152_BRAIN_MASK)
+    dataset = {"images": str(tmp_path), "mni152_brain": str(tmp_path)}
+    (call,) = plan(_cfg(tmp_path, [step], dataset=dataset))
+    assert call.kwargs["template_path"] == str(tmp_path)
+
+
 # Ordering and manifest (with stub ops)
 
 
 def test_steps_and_views_run_in_order(tmp_path, monkeypatch):
     calls = []
 
-    def first(nii_folder, output_path, view="axial", size=None):
+    def first(nii_path, output_path, view="axial", size=None):
         calls.append(("first", view, size))
         os.makedirs(output_path, exist_ok=True)
         return 7
@@ -105,7 +121,7 @@ def test_steps_and_views_run_in_order(tmp_path, monkeypatch):
             "dataset": {"images": "."},
             "output": "out",
             "steps": [
-                {"op": "first", "views": ["sagittal", "axial"], "nii_folder": "{images}", "size": [2, 3]},
+                {"op": "first", "views": ["sagittal", "axial"], "nii_path": "{images}", "size": [2, 3]},
                 {"op": "second", "nii_path": "{output}/first/{view}.nii.gz", "views": ["coronal"]},
             ],
         },
@@ -231,7 +247,7 @@ def test_nii_run_cli_with_json_config(ct_dataset, capsys):
     cfg = {
         "dataset": {"images": "data/images"},
         "output": "out",
-        "steps": [{"op": "mip", "nii_folder": "{images}", "window_size": 3, "saving_mode": "view"}],
+        "steps": [{"op": "mip", "nii_path": "{images}", "window_size": 3, "saving_mode": "view"}],
     }
     path = os.path.join(ct_dataset["root"], "pipeline.json")
     with open(path, "w") as f:

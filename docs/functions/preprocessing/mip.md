@@ -14,9 +14,10 @@ mip(
     nii_path: str,
     output_path: str,
     window_size: int = 10,
-    view: str = 'axial',
-    debug: bool = False
-) -> str
+    view: str = "axial",
+    debug: bool = False,
+    saving_mode: str = "case"
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -35,23 +36,24 @@ The technique is particularly valuable for:
 - Preprocessing for vessel detection and segmentation
 - Reducing noise while preserving peak intensities
 
-<br> <img src="../../images/mip.png" width="100%"> <br>
-
-View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.md) first.
 
 ## Parameters
 
 | Name          | Type   | Default    | Description                                                                                          |
 |---------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`  | *required* | Path to the input medical volume in `.nii.gz` or `.nii` format.                                               |
+| `nii_path`    | `str`  | *required* | Path to the input medical volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`  | *required* | Directory where the MIP volume will be saved. Created automatically if it doesn't exist.            |
 | `window_size` | `int`  | `10`       | Number of slices on each side of current position for projection. Effective window: `2×size+1`.     |
 | `view`        | `str`  | `"axial"`  | Anatomical plane for projection: `"axial"`, `"coronal"`, or `"sagittal"`.                          |
 | `debug`       | `bool` | `False`    | If `True`, prints progress information and output filename.                                         |
+| `saving_mode` | `str` | `"case"` | Folder input only. `"case"` writes to `<case>/<view>/`, `"view"` writes every case to `<view>/`. |
 
 ## Returns
 
 `str` – Path to the saved MIP file.
+
+A folder input returns `list[str]`: the saved paths, one per processed file.
 
 ## Output File
 
@@ -110,6 +112,25 @@ The `view` parameter determines the projection axis:
 | `"axial"`    | Z-axis          | Top to bottom     | Brain vessels, chest imaging |
 | `"coronal"`  | Y-axis          | Front to back     | Spine vessels, full body     |
 | `"sagittal"` | X-axis          | Left to right     | Bilateral vessel comparison  |
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import mip
+
+mip("scans/", "out/", window_size=10, view="axial", saving_mode="view")
+```
+
+```
+saving_mode="case"                      saving_mode="view"
+out/                                    out/
+├── case_001/axial/                     └── axial/
+│   └── case_001_mip_axial.nii.gz           ├── case_001_mip_axial.nii.gz
+└── case_002/axial/                         └── case_002_mip_axial.nii.gz
+    └── case_002_mip_axial.nii.gz
+```
 
 ## Exceptions
 

@@ -40,8 +40,6 @@ This is essential for:
 - Identifying hotspots or regions of high activity
 - Building ensemble predictions from multiple models
 
-<br> <img src="../../images/heatmap.png" width="100%"> <br>
-
 ## Parameters
 
 | Name                    | Type   | Default                  | Description                                                                                          |

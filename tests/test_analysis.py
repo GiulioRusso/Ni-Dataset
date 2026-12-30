@@ -11,7 +11,6 @@ from conftest import save_nifti
 from nidataset.analysis import (
     compare_volumes,
     compute_volume_statistics,
-    compute_volume_statistics_dataset,
     split_dataset,
 )
 from nidataset.utility import dataset_images_info, volume_info
@@ -45,7 +44,7 @@ def test_statistics_mask_lookup(tmp_path, caplog):
         save_nifti(tmp_path / "in" / f"{name}.nii.gz", data)
     save_nifti(tmp_path / "m" / "same.nii.gz", _voxel(0, 0, 1))
     save_nifti(tmp_path / "m" / "suffix_mask.nii.gz", _voxel(0, 0, 2))
-    out = compute_volume_statistics_dataset(str(tmp_path / "in"), str(tmp_path / "o"), str(tmp_path / "m"))
+    out = compute_volume_statistics(str(tmp_path / "in"), str(tmp_path / "m"), output_path=str(tmp_path / "o"))
     df = pd.read_csv(out)
     assert dict(zip(df["FILENAME"], df["MEAN"])) == {"same.nii.gz": 1.0, "suffix.nii.gz": 2.0}
     assert "nomask.nii.gz" in caplog.text
@@ -54,6 +53,20 @@ def test_statistics_mask_lookup(tmp_path, caplog):
         compute_volume_statistics(scan, save_nifti(tmp_path / "empty.nii.gz", ZEROS))
     with pytest.raises(ValueError, match="shape"):
         compute_volume_statistics(scan, save_nifti(tmp_path / "small.nii.gz", np.ones((2, 2, 2), np.uint8)))
+
+
+def test_stats_and_compare_output_path_rules(tmp_path):
+    a = save_nifti(tmp_path / "in" / "a.nii.gz", _voxel(0, 0, 0))
+    folder, out = str(tmp_path / "in"), str(tmp_path / "o")
+    for call in (
+        lambda: compute_volume_statistics(folder),
+        lambda: compute_volume_statistics(a, output_path=out),
+        lambda: compare_volumes(folder, folder),
+        lambda: compare_volumes(folder, folder, mask_path=a, output_path=out),
+        lambda: compare_volumes(a, a, output_path=out),
+    ):
+        with pytest.raises(ValueError):
+            call()
 
 
 def test_split_by_patient_with_masks(tmp_path, caplog):

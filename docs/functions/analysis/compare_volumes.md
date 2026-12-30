@@ -15,8 +15,9 @@ compare_volumes(
     nii_path_b: str,
     metrics: Optional[list[str]] = None,
     mask_path: Optional[str] = None,
-    debug: bool = False
-) -> dict[str, float]
+    debug: bool = False,
+    output_path: Optional[str] = None
+) -> Union[dict[str, float], str]
 ```
 
 ## Overview
@@ -47,15 +48,28 @@ This is useful for:
 
 | Name         | Type            | Default    | Description                                                                                   |
 |--------------|-----------------|------------|-----------------------------------------------------------------------------------------------|
-| `nii_path_a` | `str`           | *required* | Path to the first `.nii.gz` file.                                                            |
-| `nii_path_b` | `str`           | *required* | Path to the second `.nii.gz` file.                                                           |
+| `nii_path_a` | `str`           | *required* | Path to the first `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
+| `nii_path_b` | `str`           | *required* | Path to the second `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `metrics`    | `List[str]`     | `None`     | List of metric names to compute. If `None`, computes all available metrics.                  |
 | `mask_path`  | `str`           | `None`     | Optional mask NIfTI file. If provided, metrics are computed only within the masked region.    |
 | `debug`      | `bool`          | `False`    | If `True`, logs detailed metric results.                                                     |
+| `output_path` | `str` | `None` | Folder input only, required there: directory for the CSV. |
 
 ## Returns
 
 `Dict[str, float]` – Dictionary mapping metric names to their computed values.
+
+A folder input returns `str`: the path of `volume_comparison.csv`.
+
+## Folder input
+
+`nii_path_a` and `nii_path_b` may be two folders: files are matched by name (unmatched ones are ignored) and written to `output_path/volume_comparison.csv` (`FILENAME` plus one uppercase column per metric). `mask_path` is not supported. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import compare_volumes
+
+compare_volumes("predictions/", "ground_truth/", metrics=["dice", "hausdorff_mm"], output_path="report/")
+```
 
 ## Exceptions
 

@@ -6,6 +6,7 @@ Provides mask overlay generation and slice montage creation.
 
 import logging
 import os
+from typing import Optional
 
 import nibabel as nib
 import numpy as np
@@ -15,7 +16,7 @@ from tqdm import tqdm
 from ._helpers import (
     ensure_dir,
     find_mask,
-    list_nifti_files,
+    run_folder,
     strip_nifti_ext,
     validate_nifti_path,
     validate_view,
@@ -86,11 +87,30 @@ def overlay_mask_on_volume(
 
     :returns: List of saved overlay image paths.
 
+    ``nii_path`` may also be a folder; ``mask_path`` is then a folder too (same filename as the scan, or
+    ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a warning). Each case's images go in
+    ``output_path/<PREFIX>/`` and the flat list of all written paths is returned. Files that fail are
+    logged and skipped; if all fail, the first error is raised.
+
     Example
     -------
     >>> overlay_mask_on_volume("brain.nii.gz", "mask.nii.gz", "output/",
     ...                        view="axial", alpha=0.4, colormap="hot")
     """
+    if os.path.isdir(nii_path):
+        validate_view(view)
+        ensure_dir(output_path)
+
+        def one(path: str) -> Optional[list[str]]:
+            name = os.path.basename(path)
+            mask = find_mask(mask_path, name)
+            if mask is None:
+                logger.warning("No matching mask for '%s', skipping.", name)
+                return None
+            case_dir = os.path.join(output_path, strip_nifti_ext(name))
+            return overlay_mask_on_volume(path, mask, case_dir, view, alpha, colormap, output_format, debug)
+
+        return [p for paths in run_folder(nii_path, one, "Generating overlays") for p in paths]
 
     validate_nifti_path(nii_path)
     validate_nifti_path(mask_path)
@@ -147,74 +167,6 @@ def overlay_mask_on_volume(
         logger.info("Overlay images saved to: '%s' (%d slices)", output_path, num_slices)
 
     return saved_paths
-
-
-def overlay_mask_on_volume_dataset(
-    nii_folder: str,
-    mask_folder: str,
-    output_path: str,
-    view: str = "axial",
-    alpha: float = 0.4,
-    colormap: str = "jet",
-    output_format: str = "png",
-    debug: bool = False,
-) -> int:
-    """
-    Create mask overlay images for all matching NIfTI pairs in two folders.
-
-    Files are matched by filename. Each case's overlays are saved in a
-    subdirectory named after the case.
-
-    :param nii_folder:    Folder with grayscale NIfTI volumes.
-    :param mask_folder:   Folder with the masks: same filename as the scan, or ``<PREFIX>_mask.nii.gz``.
-    :param output_path:   Output directory.
-    :param view:          Anatomical view.
-    :param alpha:         Overlay opacity.
-    :param colormap:      Matplotlib colormap name.
-    :param output_format: Image format.
-    :param debug:         If ``True``, logs details.
-
-    :returns: Total number of overlay images generated.
-
-    Example
-    -------
-    >>> overlay_mask_on_volume_dataset("scans/", "masks/", "output/overlays/")
-    """
-
-    nii_files = list_nifti_files(nii_folder)
-    ensure_dir(output_path)
-    total = 0
-
-    for nii_file in tqdm(nii_files, desc="Generating overlays", unit="case"):
-        nii_path = os.path.join(nii_folder, nii_file)
-        mask_path = find_mask(mask_folder, nii_file)
-
-        if mask_path is None:
-            logger.warning("No matching mask for '%s', skipping.", nii_file)
-            continue
-
-        prefix = strip_nifti_ext(nii_file)
-        case_dir = os.path.join(output_path, prefix)
-
-        try:
-            paths = overlay_mask_on_volume(
-                nii_path,
-                mask_path,
-                case_dir,
-                view=view,
-                alpha=alpha,
-                colormap=colormap,
-                output_format=output_format,
-                debug=debug,
-            )
-            total += len(paths)
-        except Exception as e:
-            logger.warning("Error generating overlay for %s: %s", nii_file, e)
-
-    if debug:
-        logger.info("Total overlay images generated: %d", total)
-
-    return total
 
 
 def create_slice_montage(

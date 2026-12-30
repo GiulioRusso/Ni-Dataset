@@ -10,7 +10,7 @@ import logging
 import os
 import uuid
 from contextlib import contextmanager
-from typing import Optional
+from typing import Optional, Union
 
 import nibabel as nib
 import numpy as np
@@ -20,9 +20,8 @@ from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
-    list_nifti_files,
+    folder_input,
     load_volume,
-    run_nifti_dataset,
     save_volume,
     strip_nifti_ext,
     validate_nifti_path,
@@ -34,6 +33,7 @@ logger = logging.getLogger("nidataset")
 # Intensity normalization
 
 
+@folder_input("Normalizing intensities")
 def intensity_normalization(
     nii_path: str,
     output_path: str,
@@ -41,7 +41,7 @@ def intensity_normalization(
     percentile_range: tuple[float, float] = (1.0, 99.0),
     reference_path: Optional[str] = None,
     debug: bool = False,
-) -> str:
+) -> Union[str, list[str]]:
     """
     Normalize the intensity values of a 3D NIfTI volume.
 
@@ -65,6 +65,10 @@ def intensity_normalization(
     :returns: Path to the saved normalized file.
 
     :raises ValueError: If method is unknown or reference is missing for histogram.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -118,53 +122,6 @@ def intensity_normalization(
     return out_file
 
 
-def intensity_normalization_dataset(
-    nii_folder: str,
-    output_path: str,
-    method: str = "zscore",
-    percentile_range: tuple[float, float] = (1.0, 99.0),
-    reference_path: Optional[str] = None,
-    debug: bool = False,
-) -> list[str]:
-    """
-    Apply intensity normalization to all NIfTI files in a folder.
-
-    :param nii_folder:       Folder containing NIfTI files.
-    :param output_path:      Output directory.
-    :param method:           Normalization method (see ``intensity_normalization``).
-    :param percentile_range: Percentile range for ``"percentile"`` method.
-    :param reference_path:   Reference NIfTI for ``"histogram"`` matching.
-    :param debug:            If ``True``, logs details.
-
-    :returns: List of output file paths.
-
-    Example
-    -------
-    >>> intensity_normalization_dataset("scans/", "output/", method="minmax")
-    """
-
-    nii_files = list_nifti_files(nii_folder)
-    ensure_dir(output_path)
-    results = []
-
-    for nii_file in tqdm(nii_files, desc="Normalizing intensities", unit="file"):
-        nii_path = os.path.join(nii_folder, nii_file)
-        try:
-            out = intensity_normalization(
-                nii_path,
-                output_path,
-                method=method,
-                percentile_range=percentile_range,
-                reference_path=reference_path,
-                debug=debug,
-            )
-            results.append(out)
-        except Exception as e:
-            logger.warning("Error normalizing %s: %s", nii_file, e)
-
-    return results
-
-
 # CT Windowing
 
 # Common CT window presets: (window_center, window_width)
@@ -180,6 +137,7 @@ CT_WINDOW_PRESETS: dict[str, tuple[float, float]] = {
 }
 
 
+@folder_input("Applying windowing")
 def windowing(
     nii_path: str,
     output_path: str,
@@ -188,7 +146,7 @@ def windowing(
     preset: Optional[str] = None,
     normalize: bool = True,
     debug: bool = False,
-) -> str:
+) -> Union[str, list[str]]:
     """
     Apply CT windowing (window center + window width) to a NIfTI volume.
 
@@ -212,6 +170,10 @@ def windowing(
     :returns: Path to the saved windowed file.
 
     :raises ValueError: If the preset is unknown, center/width are missing, or ``window_width <= 0``.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -249,56 +211,6 @@ def windowing(
     return out_file
 
 
-def windowing_dataset(
-    nii_folder: str,
-    output_path: str,
-    window_center: Optional[float] = None,
-    window_width: Optional[float] = None,
-    preset: Optional[str] = None,
-    normalize: bool = True,
-    debug: bool = False,
-) -> list[str]:
-    """
-    Apply CT windowing to all NIfTI files in a folder.
-
-    :param nii_folder:    Folder containing NIfTI files.
-    :param output_path:   Output directory.
-    :param window_center: Center of the window.
-    :param window_width:  Width of the window.
-    :param preset:        Named window preset (see ``windowing``).
-    :param normalize:     If ``True``, scale to [0, 1].
-    :param debug:         If ``True``, logs details.
-
-    :returns: List of output file paths.
-
-    Example
-    -------
-    >>> windowing_dataset("scans/", "output/", preset="brain")
-    """
-
-    nii_files = list_nifti_files(nii_folder)
-    ensure_dir(output_path)
-    results = []
-
-    for nii_file in tqdm(nii_files, desc="Applying windowing", unit="file"):
-        nii_path = os.path.join(nii_folder, nii_file)
-        try:
-            out = windowing(
-                nii_path,
-                output_path,
-                window_center=window_center,
-                window_width=window_width,
-                preset=preset,
-                normalize=normalize,
-                debug=debug,
-            )
-            results.append(out)
-        except Exception as e:
-            logger.warning("Error windowing %s: %s", nii_file, e)
-
-    return results
-
-
 # Resample to reference
 
 
@@ -307,6 +219,7 @@ def _fill(image: "sitk.Image", fill_value: Optional[float]) -> float:
     return float(np.nanmin(sitk.GetArrayViewFromImage(image)) if fill_value is None else fill_value)
 
 
+@folder_input("Resampling to reference")
 def resample_to_reference(
     nii_path: str,
     reference_path: str,
@@ -314,7 +227,7 @@ def resample_to_reference(
     interpolation: str = "linear",
     debug: bool = False,
     fill_value: Optional[float] = None,
-) -> str:
+) -> Union[str, list[str]]:
     """
     Resample a NIfTI volume to match the spatial grid of a reference volume.
 
@@ -334,6 +247,10 @@ def resample_to_reference(
                            uses the input's minimum (about -1000 HU for CT, 0 for masks).
 
     :returns: Path to the saved resampled file.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -371,54 +288,6 @@ def resample_to_reference(
     if debug:
         logger.info("Resampled to reference saved at: '%s'", out_file)
     return out_file
-
-
-def resample_to_reference_dataset(
-    nii_folder: str,
-    reference_path: str,
-    output_path: str,
-    interpolation: str = "linear",
-    debug: bool = False,
-    fill_value: Optional[float] = None,
-) -> list[str]:
-    """
-    Resample all NIfTI files in a folder to match a reference volume.
-
-    :param nii_folder:     Folder containing NIfTI files.
-    :param reference_path: Path to the reference NIfTI file.
-    :param output_path:    Output directory.
-    :param interpolation:  ``"linear"``, ``"nearest"``, or ``"bspline"``.
-    :param debug:          If ``True``, logs details.
-    :param fill_value:     Value for voxels outside the input's field of view. ``None``
-                           uses the input's minimum (about -1000 HU for CT, 0 for masks).
-
-    :returns: List of output file paths.
-
-    Example
-    -------
-    >>> resample_to_reference_dataset("scans/", "template.nii.gz", "output/")
-    """
-
-    nii_files = list_nifti_files(nii_folder)
-    ensure_dir(output_path)
-    results = []
-
-    for nii_file in tqdm(nii_files, desc="Resampling to reference", unit="file"):
-        nii_path = os.path.join(nii_folder, nii_file)
-        try:
-            out = resample_to_reference(
-                nii_path,
-                reference_path,
-                output_path,
-                interpolation=interpolation,
-                debug=debug,
-                fill_value=fill_value,
-            )
-            results.append(out)
-        except Exception as e:
-            logger.warning("Error resampling %s: %s", nii_file, e)
-
-    return results
 
 
 # Apply generic transform
@@ -592,6 +461,7 @@ def numpy_to_nifti(
 # Linear intensity rescale
 
 
+@folder_input("Rescaling intensities")
 def rescale_intensity(
     nii_path: str,
     output_path: str,
@@ -600,7 +470,7 @@ def rescale_intensity(
     in_min: Optional[float] = None,
     in_max: Optional[float] = None,
     debug: bool = False,
-) -> str:
+) -> Union[str, list[str]]:
     """
     Linearly rescale a NIfTI volume's intensities to ``[out_min, out_max]``.
 
@@ -619,6 +489,10 @@ def rescale_intensity(
     :param in_max:      Upper bound of the input range (default: data max).
     :param debug:       If ``True``, logs the output path.
     :returns: Path to the saved rescaled file.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -648,29 +522,6 @@ def rescale_intensity(
     if debug:
         logger.info("Rescaled volume saved at: '%s' ([%.3g, %.3g] -> [%.3g, %.3g])", out_file, lo, hi, out_min, out_max)
     return out_file
-
-
-def rescale_intensity_dataset(
-    nii_folder: str,
-    output_path: str,
-    out_min: float = 0.0,
-    out_max: float = 1.0,
-    in_min: Optional[float] = None,
-    in_max: Optional[float] = None,
-    debug: bool = False,
-) -> list[str]:
-    """Rescale every NIfTI in ``nii_folder``. See :func:`rescale_intensity`."""
-    return run_nifti_dataset(
-        rescale_intensity,
-        nii_folder,
-        output_path,
-        desc="Rescaling intensities",
-        debug=debug,
-        out_min=out_min,
-        out_max=out_max,
-        in_min=in_min,
-        in_max=in_max,
-    )
 
 
 # DICOM <-> NIfTI conversion
@@ -758,8 +609,56 @@ def _convert_series(dicom_dir: str, series_uid: str, out_file: str) -> int:
     return len(file_names)
 
 
+def _convert_tree(dicom_root: str, output_path: str, debug: bool) -> list[str]:
+    """``dicom_to_nifti(..., all_series=True)``: convert every series below *dicom_root*."""
+    if not os.path.isdir(dicom_root):
+        raise FileNotFoundError(f"DICOM directory not found: '{dicom_root}'")
+
+    found = False
+    results: list[str] = []
+    errors: list[Exception] = []
+    used: set = set()
+    for folder, subfolders, _ in tqdm(os.walk(dicom_root), desc="Converting DICOM", unit="folder"):
+        subfolders.sort()
+        try:
+            series = list_dicom_series(folder)
+        except Exception as e:
+            errors.append(e)
+            logger.warning("Error reading %s: %s", folder, e)
+            continue
+        if not series:
+            continue
+        found = True
+        relative = os.path.relpath(folder, dicom_root)
+        base = os.path.basename(os.path.abspath(dicom_root)) if relative == "." else relative.replace(os.sep, "_")
+        for n, item in enumerate(series, start=1):
+            name = f"{base}_{n}" if len(series) > 1 else base
+            while name in used:  # e.g. folders "a/b" and "a_b": never overwrite
+                name += "_dup"
+            used.add(name)
+            ensure_dir(output_path)
+            out_file = os.path.join(output_path, f"{name}.nii.gz")
+            try:
+                n_slices = _convert_series(folder, item["series_uid"], out_file)
+            except Exception as e:
+                errors.append(e)
+                logger.warning("Error converting %s (series %s): %s", folder, item["series_uid"], e)
+                continue
+            results.append(out_file)
+            if debug:
+                logger.info("NIfTI written at: '%s' (%d slices)", out_file, n_slices)
+
+    if errors and not results:
+        raise errors[0]
+    if not found:
+        raise FileNotFoundError(f"No DICOM series found below '{dicom_root}'.")
+    return results
+
+
 @_preserve_locale()
-def dicom_to_nifti(dicom_dir: str, output_path: str, debug: bool = False, series_uid: Optional[str] = None) -> str:
+def dicom_to_nifti(
+    dicom_dir: str, output_path: str, debug: bool = False, series_uid: Optional[str] = None, all_series: bool = False
+) -> Union[str, list[str]]:
     """
     Convert one DICOM series from a directory into a single NIfTI volume.
 
@@ -779,11 +678,22 @@ def dicom_to_nifti(dicom_dir: str, output_path: str, debug: bool = False, series
     :raises ValueError: If there are several series and none was chosen, or
                         ``series_uid`` is not in the folder.
 
+    With ``all_series=True`` every series in every folder below ``dicom_dir`` (included) is converted and
+    the list of saved paths is returned. Each output is named after the folder path relative to
+    ``dicom_dir``, with separators replaced by ``_`` (the root itself uses its own name); folders with
+    several series get a ``_<n>`` suffix, in ``list_dicom_series`` order. Folders and series that fail are
+    logged and skipped; if all fail, the first error is raised. ``series_uid`` cannot be combined with it.
+
     Example
     -------
     >>> from nidataset.transforms import dicom_to_nifti
     >>> dicom_to_nifti("dicom/case_01/", "out/")
     """
+    if all_series:
+        if series_uid is not None:
+            raise ValueError("Error: series_uid cannot be combined with all_series=True.")
+        return _convert_tree(dicom_dir, output_path, debug)
+
     series = list_dicom_series(dicom_dir)
     if not series:
         raise FileNotFoundError(f"No DICOM series found in '{dicom_dir}'.")
@@ -804,65 +714,6 @@ def dicom_to_nifti(dicom_dir: str, output_path: str, debug: bool = False, series
     if debug:
         logger.info("NIfTI written from DICOM series at: '%s' (%d slices)", out_file, n_slices)
     return out_file
-
-
-@_preserve_locale()
-def dicom_to_nifti_dataset(dicom_root: str, output_path: str, debug: bool = False) -> list[str]:
-    """
-    Convert every DICOM series in every folder below ``dicom_root`` (included).
-
-    Each output is named after the folder path relative to ``dicom_root``, with
-    separators replaced by ``_`` (the root itself uses its own name). Folders with
-    several series get a ``_<n>`` suffix, in ``list_dicom_series`` order.
-
-    :param dicom_root:  Top directory to search.
-    :param output_path: Directory for the output NIfTI files.
-    :param debug:       If ``True``, logs each output path.
-    :returns: List of saved NIfTI paths. Folders that fail are logged and skipped.
-
-    :raises FileNotFoundError: If ``dicom_root`` is not a directory or holds no DICOM series.
-
-    Example
-    -------
-    >>> dicom_to_nifti_dataset("dicom/", "out/")
-    """
-    if not os.path.isdir(dicom_root):
-        raise FileNotFoundError(f"DICOM directory not found: '{dicom_root}'")
-
-    found = False
-    results: list[str] = []
-    used: set = set()
-    for folder, subfolders, _ in tqdm(os.walk(dicom_root), desc="Converting DICOM", unit="folder"):
-        subfolders.sort()
-        try:
-            series = list_dicom_series(folder)
-        except Exception as e:
-            logger.warning("Error reading %s: %s", folder, e)
-            continue
-        if not series:
-            continue
-        found = True
-        relative = os.path.relpath(folder, dicom_root)
-        base = os.path.basename(os.path.abspath(dicom_root)) if relative == "." else relative.replace(os.sep, "_")
-        for n, item in enumerate(series, start=1):
-            name = f"{base}_{n}" if len(series) > 1 else base
-            while name in used:  # e.g. folders "a/b" and "a_b": never overwrite
-                name += "_dup"
-            used.add(name)
-            ensure_dir(output_path)
-            out_file = os.path.join(output_path, f"{name}.nii.gz")
-            try:
-                n_slices = _convert_series(folder, item["series_uid"], out_file)
-            except Exception as e:
-                logger.warning("Error converting %s (series %s): %s", folder, item["series_uid"], e)
-                continue
-            results.append(out_file)
-            if debug:
-                logger.info("NIfTI written at: '%s' (%d slices)", out_file, n_slices)
-
-    if not found:
-        raise FileNotFoundError(f"No DICOM series found below '{dicom_root}'.")
-    return results
 
 
 def _dicom_uid() -> str:

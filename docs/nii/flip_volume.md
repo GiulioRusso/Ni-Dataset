@@ -14,7 +14,7 @@ flip_volume(
     output_path: str,
     axis: int = 0,
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -29,7 +29,7 @@ The output is saved as `<PREFIX>_flip<axis>.nii.gz`.
 
 | Name          | Type   | Default    | Description                                     |
 |---------------|--------|------------|-------------------------------------------------|
-| `nii_path`    | `str`  | *required* | Path to the input `.nii.gz` file.              |
+| `nii_path`    | `str`  | *required* | Path to the input `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`  | *required* | Directory where the flipped volume is saved.   |
 | `axis`        | `int`  | `0`        | Voxel axis to flip (`0`, `1`, or `2`).         |
 | `debug`       | `bool` | `False`    | If `True`, logs the output path.               |
@@ -38,6 +38,8 @@ The output is saved as `<PREFIX>_flip<axis>.nii.gz`.
 
 `str` – Path to the saved flipped file.
 
+A folder input returns `list[str]`: the saved paths, one per processed file.
+
 ## Output File
 
 ```
@@ -45,6 +47,16 @@ The output is saved as `<PREFIX>_flip<axis>.nii.gz`.
 ```
 
 **Example**: Input `scan.nii.gz` with `axis=0` → Output `scan_flip0.nii.gz`
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import flip_volume
+
+flip_volume("scans/", "out/", axis=0)
+```
 
 ## Exceptions
 

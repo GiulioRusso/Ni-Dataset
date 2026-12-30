@@ -28,20 +28,20 @@ steps:
 
   - op: extract_slices
     views: [axial, coronal, sagittal]
-    nii_folder: "{images}"
+    nii_path: "{images}"
     saving_mode: view
     save_stats: true
 
   - op: extract_slices
     name: extract_masks
     views: [axial, coronal, sagittal]
-    nii_folder: "{masks}"
+    nii_path: "{masks}"
     saving_mode: view
     save_stats: true
 
   - op: extract_annotations
     views: [axial, coronal, sagittal]
-    nii_folder: "{annotations}"
+    nii_path: "{annotations}"
     saving_mode: view
     data_mode: radius
     save_stats: true
@@ -55,13 +55,13 @@ steps:
   # Skull stripping needs FSL (`bet`, `fslmaths` on PATH). Uncomment to enable;
   # the run fails up front with an install hint if FSL is missing.
   # - op: skull_strip
-  #   nii_folder: "{images}"
+  #   nii_path: "{images}"
   #   saving_mode: folder
   #   cleanup: true
 
   - op: register
-    nii_folder: "{images}"
-    mask_folder: "{masks}"
+    nii_path: "{images}"
+    mask_path: "{masks}"
     template_path: "{template}"
     template_mask_path: "{template_mask}"
     saving_mode: folder
@@ -73,25 +73,25 @@ steps:
 
   # Reuse the transforms written by the `register` step.
   - op: register_mask
-    mask_folder: "{masks}"
-    transform_folder: "{output}/register/transforms"
-    registered_folder: "{output}/register/registered"
+    mask_path: "{masks}"
+    transform_path: "{output}/register/transforms"
+    registered_path: "{output}/register/registered"
     saving_mode: folder
 
   - op: register_annotation
-    annotation_folder: "{annotations}"
-    transform_folder: "{output}/register/transforms"
-    registered_folder: "{output}/register/registered"
+    annotation_path: "{annotations}"
+    transform_path: "{output}/register/transforms"
+    registered_path: "{output}/register/registered"
     recalculate_bbox: false
     saving_mode: folder
 
   - op: mip
-    nii_folder: "{images}"
+    nii_path: "{images}"
     view: axial
     saving_mode: view
     window_size: 5
 
   - op: resample
-    nii_folder: "{images}"
+    nii_path: "{images}"
     desired_volume: [32, 32, 24]
     saving_mode: folder

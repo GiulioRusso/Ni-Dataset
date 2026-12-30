@@ -14,7 +14,7 @@ reorient(
     output_path: str,
     orientation: str = "RAS",
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -29,7 +29,7 @@ The output is saved as `<PREFIX>_<ORIENTATION>.nii.gz`. Shell: `nii reorient`.
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `nii_path` | `str` | *required* | Input NIfTI file |
+| `nii_path` | `str` | *required* | Input NIfTI file Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str` | *required* | Output directory |
 | `orientation` | `str` | `"RAS"` | Direction of each axis: one of L/R, one of P/A, one of I/S, in any order |
 | `debug` | `bool` | `False` | Log the output path |
@@ -37,6 +37,18 @@ The output is saved as `<PREFIX>_<ORIENTATION>.nii.gz`. Shell: `nii reorient`.
 ## Returns
 
 `str`: path to the saved file.
+
+A folder input returns `list[str]`: the saved paths, one per processed file.
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import reorient
+
+reorient("scans/", "out/", orientation="RAS")
+```
 
 ## Exceptions
 

@@ -1020,7 +1020,7 @@ def extract_slices():
 def extract_annotations():
     a = scan()
     paths = nid.extract_annotations(
-        work("lesions_mask.nii.gz"), work("ann"), view="axial", saving_mode="slice", data_mode="radius"
+        work("lesions_mask.nii.gz"), work("ann"), view="axial", extraction_mode="slice", data_mode="radius"
     )
     k = a.at(2, 2)
     csv_path = next(p for p in paths if p.endswith(f"_{k:03d}.csv"))
@@ -1058,7 +1058,7 @@ def draw_2D_annotations():
     a = scan()
     k = a.at(2, 2)
     paths = nid.extract_annotations(
-        work("lesions_mask.nii.gz"), work("ann2"), view="axial", saving_mode="slice", data_mode="box"
+        work("lesions_mask.nii.gz"), work("ann2"), view="axial", extraction_mode="slice", data_mode="box"
     )
     csv_path = next(p for p in paths if p.endswith(f"_{k:03d}.csv"))
     png = _slice_png(work(f"scan_axial_{k:03d}.png"), k)
@@ -1386,9 +1386,9 @@ def pipeline_steps():
         "dataset": {"scans": "scans"},
         "output": "out",
         "steps": [
-            {"op": "resample", "nii_folder": "{scans}", "desired_volume": [96, 120, 64], "saving_mode": "folder"},
-            {"op": "mip", "nii_folder": "{output}/resample", "window_size": 6, "saving_mode": "view"},
-            {"op": "extract_slices", "nii_folder": "{output}/mip/axial"},
+            {"op": "resample", "nii_path": "{scans}", "desired_volume": [96, 120, 64], "saving_mode": "folder"},
+            {"op": "mip", "nii_path": "{output}/resample", "window_size": 6, "saving_mode": "view"},
+            {"op": "extract_slices", "nii_path": "{output}/mip/axial"},
             {"op": "qc_dataset", "dataset_path": "{output}/mip/axial"},
         ],
     }

@@ -18,7 +18,7 @@ windowing(
     preset: Optional[str] = None,
     normalize: bool = True,
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -46,7 +46,7 @@ Floating point results are stored as float32.
 
 | Name            | Type    | Default    | Description                                                                            |
 |-----------------|---------|------------|----------------------------------------------------------------------------------------|
-| `nii_path`      | `str`   | *required* | Path to the input `.nii.gz` file.                                                     |
+| `nii_path`      | `str`   | *required* | Path to the input `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `output_path`   | `str`   | *required* | Directory where the windowed volume will be saved.                                    |
 | `window_center` | `float` | `None`     | Center of the window in Hounsfield units.                                             |
 | `window_width`  | `float` | `None`     | Width of the window.                                                                  |
@@ -58,12 +58,24 @@ Floating point results are stored as float32.
 
 `str` – Path to the saved windowed file.
 
+A folder input returns `list[str]`: the saved paths, one per processed file.
+
 ## Output File
 
 The windowed volume is saved as:
 ```
 <PREFIX>_windowed_<PRESET>.nii.gz   (when using a preset)
 <PREFIX>_windowed.nii.gz            (when using custom center/width)
+```
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import windowing
+
+windowing("scans/", "out/", preset="brain")
 ```
 
 ## Exceptions

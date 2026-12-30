@@ -70,7 +70,7 @@ def test_resampling_fill_value(tmp_path):
     for kwargs, fill in (({}, -1000), ({"fill_value": 7}, 7)):
         outs = [
             tr.resample_to_reference(src, ref, str(tmp_path / "a"), **kwargs),
-            tr.resample_to_reference_dataset(str(tmp_path), ref, str(tmp_path / "b"), **kwargs)[0],
+            tr.resample_to_reference(str(tmp_path), ref, str(tmp_path / "b"), **kwargs)[0],
             tr.apply_transform(src, tfm, ref, str(tmp_path / "c"), **kwargs),
         ]
         for out in outs:
@@ -185,7 +185,7 @@ def test_dicom_multiple_series_need_a_choice(tmp_path):
         tr.dicom_to_nifti(str(mixed), str(tmp_path / "o"), series_uid="2.25.1")
 
 
-def test_dicom_to_nifti_dataset(tmp_path):
+def test_dicom_to_nifti_all_series(tmp_path):
     mixed = _two_series(tmp_path)
     root = tmp_path / "root"
     shutil.copytree(mixed, root / "p1" / "study")
@@ -193,13 +193,15 @@ def test_dicom_to_nifti_dataset(tmp_path):
     shutil.copytree(tr.nifti_to_dicom(src, str(tmp_path / "tmp")), root / "p2")
     (root / "notes.txt").write_text("not dicom")
 
-    outs = tr.dicom_to_nifti_dataset(str(root), str(tmp_path / "o"))
+    outs = tr.dicom_to_nifti(str(root), str(tmp_path / "o"), all_series=True)
     assert sorted(os.path.basename(p) for p in outs) == ["p1_study_1.nii.gz", "p1_study_2.nii.gz", "p2.nii.gz"]
     assert sorted(nib.load(p).shape[2] for p in outs) == [3, 5, 5]
-    single = tr.dicom_to_nifti_dataset(str(root / "p2"), str(tmp_path / "s"))
+    single = tr.dicom_to_nifti(str(root / "p2"), str(tmp_path / "s"), all_series=True)
     assert [os.path.basename(p) for p in single] == ["p2.nii.gz"]
 
     (tmp_path / "empty").mkdir()
     for bad in ("empty", "missing"):
         with pytest.raises(FileNotFoundError):
-            tr.dicom_to_nifti_dataset(str(tmp_path / bad), str(tmp_path / "o"))
+            tr.dicom_to_nifti(str(tmp_path / bad), str(tmp_path / "o"), all_series=True)
+    with pytest.raises(ValueError, match="all_series"):
+        tr.dicom_to_nifti(str(root), str(tmp_path / "o"), series_uid="2.25.1", all_series=True)

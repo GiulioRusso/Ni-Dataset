@@ -13,8 +13,9 @@ Compute detailed intensity statistics for a single NIfTI volume, including distr
 compute_volume_statistics(
     nii_path: str,
     mask_path: Optional[str] = None,
-    debug: bool = False
-) -> dict[str, float]
+    debug: bool = False,
+    output_path: Optional[str] = None
+) -> Union[dict[str, float], str]
 ```
 
 ## Overview
@@ -52,13 +53,26 @@ This is useful for:
 
 | Name        | Type   | Default    | Description                                                                                  |
 |-------------|--------|------------|----------------------------------------------------------------------------------------------|
-| `nii_path`  | `str`  | *required* | Path to the input `.nii.gz` file.                                                           |
+| `nii_path`  | `str`  | *required* | Path to the input `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `mask_path` | `str`  | `None`     | Optional mask NIfTI file. If provided, statistics are computed only within the masked region.|
 | `debug`     | `bool` | `False`    | If `True`, logs all computed statistics.                                                     |
+| `output_path` | `str` | `None` | Folder input only, required there: directory for the CSV. |
 
 ## Returns
 
 `Dict[str, float]` – Dictionary mapping statistic names to their computed values.
+
+A folder input returns `str`: the path of `volume_statistics.csv`.
+
+## Folder input
+
+`nii_path` may be a folder: one row per file is written to `output_path/volume_statistics.csv` (`FILENAME` plus one uppercase column per statistic). `mask_path` is then a folder. Each scan's mask is the file in `mask_path` with the same name or `<PREFIX>_mask.nii.gz`; scans without one are skipped with a warning. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import compute_volume_statistics
+
+compute_volume_statistics("scans/", mask_path="masks/", output_path="stats/")
+```
 
 ## Exceptions
 

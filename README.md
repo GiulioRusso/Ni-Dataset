@@ -24,9 +24,9 @@ pip install nidataset            # add [yaml] for YAML pipeline / QC configs
 import nidataset as nid
 
 print(nid.qc.check_dataset("scans/").status)  # orientation, spacing, NaN, ... before anything else
-nid.resampling_dataset("scans/", "resampled/", desired_volume=(224, 224, 128), saving_mode="folder")
-nid.extract_slices_dataset("resampled/", "slices/", view="axial", saving_mode="view")
-nid.extract_annotations_dataset("labels/", "annotations/", view="axial", saving_mode="view")
+nid.resampling("scans/", "resampled/", desired_volume=(224, 224, 128), saving_mode="folder")
+nid.extract_slices("resampled/", "slices/", view="axial", saving_mode="view")
+nid.extract_annotations("labels/", "annotations/", view="axial", saving_mode="view")
 ```
 
 Or chain the same steps in one config and run it from the shell ([example](https://github.com/GiulioRusso/Ni-Dataset/tree/main/examples/ct_pipeline)):
@@ -48,6 +48,8 @@ nii run pipeline.yaml            # QC -> slices -> registration -> ... + run_man
 - **Geometry**: reorient, rotate, flip, crop, crop-to-content, crop-and-pad — all keep the affine in step with the data (tested on world coordinates).
 - **QC**: geometry, orientations, NaN/Inf, empty slices, image ↔ mask ↔ annotation coherence, via Python or `nii qc`.
 - **Analysis and visualization**: volume comparison (Dice, Hausdorff, …), statistics, dataset splits, overlays, montages.
+- **Template**: a bundled brain-only MNI152 pair (`from nidataset.templates import MNI152_BRAIN, MNI152_BRAIN_MASK`).
+- **File or folder**: path arguments take one NIfTI file or a folder of them.
 - **CLI**: `nii` for single operations on a file or folder (`nii flip scans/ out/ --axis 0`) quality control (`nii qc`) and config-driven pipelines (`nii run`).
 
 ## 🆕 One command per task
@@ -109,4 +111,8 @@ Authors: [Giulio Russo](https://www.linkedin.com/in/russogiulio/), [Ciro Russo, 
 
 ## ⚖️ License
 
-MIT License
+MIT License.
+
+The bundled MNI152 template files in `nidataset/data/` are not MIT: they are distributed under the McGill University
+notice in [`LICENSE-MNI152.txt`](https://github.com/GiulioRusso/Ni-Dataset/blob/main/nidataset/data/LICENSE-MNI152.txt).
+Cite Fonov et al. if you use them.

@@ -13,12 +13,14 @@ Extract bounding box annotations from a 3D label volume and save them as CSV fil
 extract_annotations(
     nii_path: str,
     output_path: str,
-    view: str = 'axial',
-    saving_mode: str = 'slice',
-    data_mode: str = 'center',
+    view: str = "axial",
+    extraction_mode: str = "slice",
+    data_mode: str = "center",
     target_size: Optional[tuple[int, int]] = None,
     debug: bool = False,
-    split_components: bool = True
+    split_components: bool = True,
+    saving_mode: str = "case",
+    save_stats: bool = False
 ) -> list[str]
 ```
 
@@ -33,35 +35,39 @@ This function converts 3D annotation volumes into structured CSV files containin
 
 This function is designed to work with `extract_slices` to create perfectly aligned image-annotation pairs for machine learning applications.
 
-View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.md) first.
 
 ## Parameters
 
 | Name          | Type                        | Default    | Description                                                                                          |
 |---------------|-----------------------------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`                       | *required* | Path to the input annotation volume in `.nii.gz` or `.nii` format.                                            |
+| `nii_path`    | `str`                       | *required* | Path to the input annotation volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`                       | *required* | Directory where CSV files will be saved. Created automatically if it doesn't exist.                 |
 | `view`        | `str`                       | `"axial"`  | Anatomical view for extraction: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
-| `saving_mode` | `str`                       | `"slice"`  | Granularity: `"slice"` (CSV per slice) or `"volume"` (single CSV for entire volume).               |
+| `extraction_mode` | `str`                       | `"slice"`  | Granularity: `"slice"` (CSV per slice) or `"volume"` (single CSV for entire volume).               |
 | `data_mode`   | `str`                       | `"center"` | Output format: `"center"`, `"box"`, or `"radius"`.                                                  |
 | `target_size` | `Optional[Tuple[int, int]]` | `None`     | Target dimensions (height, width) for coordinate adjustment to account for padding.                |
 | `debug`       | `bool`                      | `False`    | If `True`, prints extraction statistics and file paths.                                             |
 | `split_components` | `bool` | `True` | `True`: one annotation per connected component, so separate lesions with the same value stay apart. `False`: one per label value. |
+| `saving_mode` | `str` | `"case"` | Folder input only. `"case"` writes to `<case>/<view>/`, `"view"` writes every case to `<view>/`. |
+| `save_stats` | `bool` | `False` | Folder input only. Saves `<VIEW>_annotations_stats.csv` (`FILENAME`, `NUM_ANNOTATIONS`, and a total row). |
 
 ## Returns
 
 `list[str]` – Paths of the saved CSV files.
 
+A folder input returns a flat `list[str]` of all saved CSV paths.
+
 ## Output Filenames
 
-### Slice Mode (`saving_mode="slice"`)
+### Slice Mode (`extraction_mode="slice"`)
 One CSV per slice containing annotations:
 ```
 <PREFIX>_<VIEW>_<SLICE_NUMBER>.csv
 ```
 **Example**: `patient_042_axial_015.csv`
 
-### Volume Mode (`saving_mode="volume"`)
+### Volume Mode (`extraction_mode="volume"`)
 Single CSV containing all annotations:
 ```
 <PREFIX>.csv
@@ -150,7 +156,7 @@ When `target_size` is specified, coordinates are adjusted to account for padding
 
 **Important**: 
 - Use the same `target_size` for both `extract_slices` and `extract_annotations`
-- Only applied in slice mode (`saving_mode="slice"`)
+- Only applied in slice mode (`extraction_mode="slice"`)
 - Target size must be equal to or larger than the slice dimensions
 
 **Example**:
@@ -162,6 +168,18 @@ extract_slices(..., target_size=(512, 512))
 extract_annotations(..., target_size=(512, 512))
 ```
 
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import extract_annotations
+
+extract_annotations("labels/", "out/", view="axial", extraction_mode="slice", data_mode="box", save_stats=True)
+```
+
+Output goes to `<case>/<view>/` or `<view>/`, as set by `saving_mode`. `extraction_mode` (`"slice"` or `"volume"`) sets one CSV per slice or per volume.
+
 ## Exceptions
 
 | Exception            | Condition                                                          |
@@ -169,7 +187,7 @@ extract_annotations(..., target_size=(512, 512))
 | `FileNotFoundError`  | The input file does not exist                                     |
 | `ValueError`         | File is not in `.nii.gz` or `.nii` format                                   |
 | `ValueError`         | File is not 3D or has invalid dimensions                          |
-| `ValueError`         | Invalid `view`, `saving_mode`, or `data_mode`                     |
+| `ValueError`         | Invalid `view`, `extraction_mode`, or `data_mode`                     |
 | `ValueError`         | Target size is smaller than slice dimensions                      |
 
 ## Usage Notes
@@ -200,7 +218,7 @@ extract_annotations(
     nii_path="annotations/lesion_mask_bbox.nii.gz",
     output_path="labels/centers/",
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="center"
 )
 # Creates: labels/centers/lesion_mask_axial_000.csv, ...
@@ -224,7 +242,7 @@ extract_annotations(
     nii_path="masks/tumor_labels_bbox.nii.gz",
     output_path="labels/boxes/",
     view="coronal",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box",
     debug=True
 )
@@ -239,7 +257,7 @@ extract_annotations(
     nii_path="segmentations/organs_bbox.nii.gz",
     output_path="volume_labels/",
     view="sagittal",
-    saving_mode="volume",
+    extraction_mode="volume",
     data_mode="box",
     debug=True
 )
@@ -254,7 +272,7 @@ extract_annotations(
     nii_path="annotations/detection_labels_bbox.nii.gz",
     output_path="aligned_labels/",
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box",
     target_size=(512, 512),
     debug=True
@@ -271,7 +289,7 @@ extract_annotations(
     nii_path="masks/nodules_bbox.nii.gz",
     output_path="nodule_params/",
     view="axial",
-    saving_mode="volume",
+    extraction_mode="volume",
     data_mode="radius",
     debug=True
 )
@@ -303,7 +321,7 @@ extract_annotations(
     nii_path=mask_file,
     output_path=label_output,
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box",
     target_size=(512, 512),  # Must match image extraction
     debug=True
@@ -326,7 +344,7 @@ for view in views:
         nii_path=mask_file,
         output_path=f"labels/{view}/",
         view=view,
-        saving_mode="slice",
+        extraction_mode="slice",
         data_mode="center",
         debug=True
     )
@@ -344,7 +362,7 @@ extract_annotations(
     nii_path="masks/test_mask_bbox.nii.gz",
     output_path="qa/labels/",
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box",
     debug=True
 )
@@ -379,7 +397,7 @@ extract_annotations(
     nii_path=mask_file,
     output_path=f"{output_base}/centers/",
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="center"
 )
 
@@ -388,7 +406,7 @@ extract_annotations(
     nii_path=mask_file,
     output_path=f"{output_base}/boxes/",
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box"
 )
 
@@ -397,7 +415,7 @@ extract_annotations(
     nii_path=mask_file,
     output_path=f"{output_base}/radius/",
     view="axial",
-    saving_mode="volume",
+    extraction_mode="volume",
     data_mode="radius"
 )
 ```
@@ -414,9 +432,9 @@ output_folder = "processed_labels/"
 
 # Configuration for different mask types
 configs = {
-    'lesion': {'data_mode': 'center', 'saving_mode': 'slice'},
-    'organ': {'data_mode': 'box', 'saving_mode': 'volume'},
-    'nodule': {'data_mode': 'radius', 'saving_mode': 'slice'}
+    'lesion': {'data_mode': 'center', 'extraction_mode': 'slice'},
+    'organ': {'data_mode': 'box', 'extraction_mode': 'volume'},
+    'nodule': {'data_mode': 'radius', 'extraction_mode': 'slice'}
 }
 
 for mask_type, config in configs.items():
@@ -445,7 +463,7 @@ extract_annotations(
     nii_path="masks/dataset_mask_bbox.nii.gz",
     output_path="analysis/labels/",
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box",
     debug=True
 )
@@ -488,7 +506,7 @@ extract_annotations(
     nii_path=annotation_file,
     output_path=output_folder,
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box",
     target_size=(512, 512),
     debug=True

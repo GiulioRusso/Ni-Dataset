@@ -3,8 +3,8 @@
 
 Thin wrapper over the Python API: inspect, reorient, resample, mask, convert,
 analyse, preprocess and register volumes, and run config-driven pipelines
-(``nii run pipeline.yaml``), straight from the shell. Where a dataset version
-exists, PATH may be a single file or a folder. Commands print the output
+(``nii run pipeline.yaml``), straight from the shell. Most commands take a
+single file or a folder as PATH. Commands print the output
 path(s) they wrote, or JSON.
 
 Exit codes: ``0`` success, ``1`` a folder run processed fewer files than it
@@ -16,16 +16,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
-import functools
 import os
 import sys
-
-
-def _run_on_path(path: str, output_path: str, single, dataset, **kwargs) -> list[str]:
-    """Dispatch to the single-file or dataset function based on PATH."""
-    if os.path.isdir(path):
-        return dataset(path, output_path, **kwargs)
-    return [single(path, output_path, **kwargs)]
 
 
 def _each(folder: str, func) -> list:
@@ -101,7 +93,7 @@ examples:
     nii preview scan.nii.gz out/
   brain CTA
     nii skull-strip scans/ out/
-    nii register scans/ out/ --mask masks/ --template t.nii.gz --template-mask tm.nii.gz
+    nii register scans/ out/ --mask masks/  [--template t.nii.gz --template-mask tm.nii.gz]
     nii register-mask case_mask.nii.gz out/ --transform t.tfm --reference case_registered.nii.gz
   conversion
     nii from-dicom dicom/case_01/ out/ [--list | --series-uid UID | --all]
@@ -329,8 +321,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("register", help="Rigidly register CTA to a template.")
     add_io(sp)
     sp.add_argument("--mask", required=True, help="Brain mask file, or folder of <PREFIX>_mask.nii.gz.")
-    sp.add_argument("--template", required=True, help="Template NIfTI.")
-    sp.add_argument("--template-mask", required=True, help="Template mask NIfTI.")
+    sp.add_argument("--template", help="Template NIfTI (default: bundled MNI152 brain).")
+    sp.add_argument("--template-mask", help="Template mask NIfTI; give it together with --template.")
     sp.add_argument("--iterations", type=int, default=2000, help="Optimizer iterations (default 2000).")
     add_fill(sp)
 
@@ -385,12 +377,14 @@ def main(argv: list[str] | None = None) -> int:
     found = None  # files a folder run had to process; fewer outputs means exit 1
     done = None  # files processed, when it is not simply len(outs)
 
-    def run(single, dataset, **kwargs):
+    def run(func, **kwargs) -> list[str]:
+        """Call *func* on PATH (a file or a folder) and return the paths it wrote."""
         nonlocal found
         if os.path.isdir(args.path):
             found = len(list_nifti_files(args.path))
         with contextlib.redirect_stdout(sys.stderr):  # keep library progress lines out of the printed outputs
-            return _run_on_path(args.path, args.output_path, single, dataset, **kwargs)
+            result = func(args.path, output_path=args.output_path, **kwargs)
+        return result if isinstance(result, list) else [result]
 
     def loop(func):
         nonlocal found
@@ -408,30 +402,28 @@ def main(argv: list[str] | None = None) -> int:
                 found = None
             outs = [to_json(infos if os.path.isdir(args.path) else infos[0])]
         elif args.command == "rotate":
-            outs = run(nid.rotate_volume, nid.rotate_volume_dataset, k=args.k, axes=tuple(args.axes))
+            outs = run(nid.rotate_volume, k=args.k, axes=tuple(args.axes))
         elif args.command == "flip":
-            outs = run(nid.flip_volume, nid.flip_volume_dataset, axis=args.axis)
+            outs = run(nid.flip_volume, axis=args.axis)
         elif args.command == "crop":
             if os.path.isdir(args.path):
                 raise ValueError("crop takes a single NIfTI file, not a folder.")
             outs = [nid.crop_volume(args.path, args.output_path, bbox=tuple(args.bbox))]
         elif args.command == "crop-content":
-            outs = run(nid.crop_to_content, nid.crop_to_content_dataset, threshold=args.threshold, margin=args.margin)
+            outs = run(nid.crop_to_content, threshold=args.threshold, margin=args.margin)
         elif args.command == "rescale":
             outs = run(
                 nid.rescale_intensity,
-                nid.rescale_intensity_dataset,
                 out_min=args.out_min,
                 out_max=args.out_max,
                 in_min=args.in_min,
                 in_max=args.in_max,
             )
         elif args.command == "reorient":
-            outs = run(nid.reorient, nid.reorient_dataset, orientation=args.orientation)
+            outs = run(nid.reorient, orientation=args.orientation)
         elif args.command == "window":
             outs = run(
                 nid.windowing,
-                nid.windowing_dataset,
                 window_center=args.center,
                 window_width=args.width,
                 preset=args.preset,
@@ -440,29 +432,28 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "normalize":
             outs = run(
                 nid.intensity_normalization,
-                nid.intensity_normalization_dataset,
                 method=args.method,
                 percentile_range=tuple(args.percentiles),
                 reference_path=args.reference,
             )
         elif args.command == "resample" and args.size:
             kwargs = {"desired_volume": tuple(args.size), "interpolation": args.interpolation}
-            outs = run(nid.resampling, functools.partial(nid.resampling_dataset, saving_mode="folder"), **kwargs)
+            outs = run(nid.resampling, saving_mode="folder", **kwargs)
         elif args.command == "resample":
             if len(args.spacing) not in (1, 3):
                 raise ValueError("--spacing takes one value or three.")
             spacing = args.spacing[0] if len(args.spacing) == 1 else tuple(args.spacing)
             outs = run(
                 nid.resample_to_spacing,
-                nid.resample_to_spacing_dataset,
                 spacing=spacing,
                 interpolation=args.interpolation,
             )
         elif args.command == "resample-to":
-            kwargs = {"interpolation": args.interpolation, "fill_value": args.fill}
             outs = run(
-                lambda path, out: nid.resample_to_reference(path, args.reference, out, **kwargs),
-                lambda path, out: nid.resample_to_reference_dataset(path, args.reference, out, **kwargs),
+                nid.resample_to_reference,
+                reference_path=args.reference,
+                interpolation=args.interpolation,
+                fill_value=args.fill,
             )
         elif args.command == "apply-transform":
             outs = [
@@ -476,26 +467,21 @@ def main(argv: list[str] | None = None) -> int:
                 )
             ]
         elif args.command == "crop-pad":
-            outs = run(nid.crop_and_pad, nid.crop_and_pad_dataset, target_shape=tuple(args.size))
+            outs = run(nid.crop_and_pad, target_shape=tuple(args.size))
         elif args.command == "apply-mask":
-            outs = run(
-                lambda path, out: nid.apply_mask(path, args.mask, out, outside_value=args.outside),
-                lambda path, out: nid.apply_mask_dataset(path, args.mask, out, outside_value=args.outside),
-            )
+            outs = run(nid.apply_mask, mask_path=args.mask, outside_value=args.outside)
         elif args.command == "remap-labels":
             mapping = dict(args.map) if args.map else None
-            outs = run(nid.remap_labels, nid.remap_labels_dataset, mapping=mapping, binarize=args.binarize)
+            outs = run(nid.remap_labels, mapping=mapping, binarize=args.binarize)
         elif args.command == "brain-mask":
             outs = run(
                 nid.generate_brain_mask,
-                nid.generate_brain_mask_dataset,
                 threshold=tuple(args.threshold) if args.threshold else None,
                 closing_radius=args.closing_radius,
             )
         elif args.command == "bbox":
             outs = run(
                 nid.extract_bounding_boxes,
-                nid.extract_bounding_boxes_dataset,
                 mask_value=args.label,
                 volume_threshold=args.min_volume,
             )
@@ -503,7 +489,7 @@ def main(argv: list[str] | None = None) -> int:
             if os.path.isdir(args.path):
                 if not args.output_path:
                     raise ValueError("stats on a folder needs an output directory.")
-                outs = [nid.compute_volume_statistics_dataset(args.path, args.output_path, mask_folder=args.mask)]
+                outs = [nid.compute_volume_statistics(args.path, mask_path=args.mask, output_path=args.output_path)]
                 found, done = len(list_nifti_files(args.path)), _csv_rows(outs[0])
             else:
                 if args.output_path:
@@ -513,7 +499,9 @@ def main(argv: list[str] | None = None) -> int:
             if os.path.isdir(args.path_a) and os.path.isdir(args.path_b):
                 if not args.output_path or args.mask:
                     raise ValueError("compare on folders needs an output directory and takes no --mask.")
-                outs = [nid.compare_volumes_dataset(args.path_a, args.path_b, args.output_path, metrics=args.metrics)]
+                outs = [
+                    nid.compare_volumes(args.path_a, args.path_b, metrics=args.metrics, output_path=args.output_path)
+                ]
                 found, done = len(list_nifti_files(args.path_a)), _csv_rows(outs[0])
             else:
                 if args.output_path:
@@ -533,41 +521,42 @@ def main(argv: list[str] | None = None) -> int:
             outs = [os.path.join(args.output_path, "split.json")]
         elif args.command == "slices":
             size = tuple(args.size) if args.size else None
-            run(nid.extract_slices, nid.extract_slices_dataset, view=args.view, target_size=size)
+            run(nid.extract_slices, view=args.view, target_size=size)
             found, outs = None, [args.output_path]
         elif args.command == "annotations":
-            kwargs = {
-                "view": args.view,
-                "data_mode": args.format,
-                "target_size": tuple(args.size) if args.size else None,
-                "split_components": not args.no_split_components,
-            }
             run(
-                functools.partial(nid.extract_annotations, saving_mode=args.per),
-                functools.partial(nid.extract_annotations_dataset, extraction_mode=args.per),
-                **kwargs,
+                nid.extract_annotations,
+                view=args.view,
+                extraction_mode=args.per,
+                data_mode=args.format,
+                target_size=tuple(args.size) if args.size else None,
+                split_components=not args.no_split_components,
             )
             found, outs = None, [args.output_path]
         elif args.command == "mip":
-            outs = run(nid.mip, nid.mip_dataset, window_size=args.window, view=args.view)
+            outs = run(nid.mip, window_size=args.window, view=args.view)
         elif args.command == "overlay":
-            kwargs = {"view": args.view, "alpha": args.alpha}
-            run(
-                lambda path, out: nid.overlay_mask_on_volume(path, args.mask, out, **kwargs),
-                lambda path, out: nid.overlay_mask_on_volume_dataset(path, args.mask, out, **kwargs),
-            )
+            run(nid.overlay_mask_on_volume, mask_path=args.mask, view=args.view, alpha=args.alpha)
             outs = [args.output_path]
             if found is not None:
                 cases = (os.path.join(args.output_path, strip_nifti_ext(f)) for f in list_nifti_files(args.path))
                 done = sum(os.path.isdir(case) and bool(os.listdir(case)) for case in cases)
         elif args.command == "skull-strip":
-            outs = run(nid.skull_CTA, nid.skull_CTA_dataset, f_value=args.f, clip_value=tuple(args.clip))
+            outs = run(nid.skull_CTA, f_value=args.f, clip_value=tuple(args.clip))
         elif args.command == "register":
-            templates = (args.template, args.template_mask)
-            kwargs = {"number_iterations": args.iterations, "fill_value": args.fill}
+            if (args.template is None) != (args.template_mask is None):
+                raise ValueError("give both --template and --template-mask, or neither (bundled MNI152).")
+            if args.template is None:
+                from .templates import MNI152_BRAIN, MNI152_BRAIN_MASK
+
+                args.template, args.template_mask = MNI152_BRAIN, MNI152_BRAIN_MASK
             outs = run(
-                lambda path, out: nid.register_CTA(path, args.mask, *templates, out, **kwargs),
-                lambda path, out: nid.register_CTA_dataset(path, args.mask, *templates, out, **kwargs),
+                nid.register_CTA,
+                mask_path=args.mask,
+                template_path=args.template,
+                template_mask_path=args.template_mask,
+                number_iterations=args.iterations,
+                fill_value=args.fill,
             )
         elif args.command in ("register-mask", "register-annotation"):
             is_mask = args.command == "register-mask"
@@ -591,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
             elif not args.output_path:
                 raise ValueError("from-dicom needs an output directory (or --list).")
             elif args.all:
-                outs = nid.dicom_to_nifti_dataset(args.path, args.output_path)
+                outs = nid.dicom_to_nifti(args.path, args.output_path, all_series=True)
                 found = _count_series(args.path)
             else:
                 outs = [nid.dicom_to_nifti(args.path, args.output_path, series_uid=args.series_uid)]

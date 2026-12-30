@@ -16,8 +16,9 @@ register_mask(
     registered_path: str,
     output_path: str,
     is_binary: bool = True,
-    debug: bool = False
-) -> str
+    debug: bool = False,
+    saving_mode: str = "case"
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -37,23 +38,23 @@ This is essential for:
 - Ensuring spatial consistency in multi-modal analyses
 - Creating population-based mask atlases
 
-<br><img src="../../images/register-mask-1.png" width="100%"><br>
-<br><img src="../../images/register-mask-2.png" width="100%"><br>
-
 ## Parameters
 
 | Name                 | Type   | Default    | Description                                                                                          |
 |----------------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `mask_path`          | `str`  | *required* | Path to the input mask `.nii.gz` file to be transformed. **Must end with `_mask.nii.gz`**.         |
+| `mask_path`          | `str`  | *required* | Path to the input mask `.nii.gz` file to be transformed. **Must end with `_mask.nii.gz`**. Or a folder, see [Folder input](#folder-input). |
 | `transform_path`     | `str`  | *required* | Path to the transformation file (`.tfm`) from a previous registration.                              |
 | `registered_path`    | `str`  | *required* | Path to the registered image that defines the target space and grid.                                |
 | `output_path`        | `str`  | *required* | Path where the transformed mask will be saved (including filename).                                 |
 | `is_binary`          | `bool` | `True`     | If `True`, uses nearest neighbor interpolation. If `False`, uses linear interpolation.             |
 | `debug`              | `bool` | `False`    | If `True`, prints detailed information about the transformation process.                            |
+| `saving_mode` | `str` | `"case"` | Folder input only. Use the value given to `register_CTA` (see below). |
 
 ## Returns
 
 `str` – Path to the saved mask.
+
+A folder input returns `list[str]`: the saved paths.
 
 ## Output Files
 
@@ -109,7 +110,7 @@ The function selects interpolation based on the `is_binary` parameter:
   - `mask_brain.nii.gz` (`_mask` not at end)
 
 ### File Matching in Workflows
-When using `register_mask_dataset`, the function will:
+With a folder input, the function will:
 1. Look for masks ending with `_mask.nii.gz`
 2. Match them to transformations by stripping the `_mask` suffix
 3. Example: `patient001_brain_mask.nii.gz` matches `patient001_brain_transformation.tfm`
@@ -125,6 +126,27 @@ This function is designed to work seamlessly with `register_CTA`:
 2. register_mask()
    └── Uses: transformation.tfm + registered_image.nii.gz
    └── Applies to: any additional mask
+```
+
+## Folder input
+
+`mask_path` may be a folder; `transform_path` and `registered_path` are then folders too, and `output_path` is the output folder. Files are `<PREFIX>_mask.nii.gz`; those without a transform or registered image are skipped with a warning. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import register_mask
+
+register_mask("masks/", "out/", "out/", "registered_masks/")
+```
+
+```
+saving_mode="case"
+reads   <transform_path>/<PREFIX>/<PREFIX>_transformation.tfm
+        <registered_path>/<PREFIX>/<PREFIX>_registered.nii.gz
+writes  <output_path>/<PREFIX>/<PREFIX>_registered_mask.nii.gz
+
+saving_mode="folder"
+the same files without the <PREFIX>/ subfolder; after register_CTA(..., saving_mode="folder"),
+pass its transforms/ and registered/ folders
 ```
 
 ## Exceptions

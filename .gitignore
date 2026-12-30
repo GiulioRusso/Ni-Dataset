@@ -71,6 +71,8 @@ htmlcov/
 *.mnc
 *.hdr
 *.img
+# Bundled MNI152 template shipped with the package
+!nidataset/data/*.nii.gz
 
 # ── Model artefacts ────────────────────────────────────────────────────────────
 *.pt

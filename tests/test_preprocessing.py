@@ -28,11 +28,11 @@ def test_mip_is_sliding_window_max(tmp_path, view, axis):
 
 @pytest.mark.parametrize(("saving_mode", "rel"), [("case", "case01/axial"), ("view", "axial")])
 def test_mip_dataset_layout(ct_dataset, tmp_path, saving_mode, rel):
-    paths = nid.mip_dataset(ct_dataset["images"], str(tmp_path / "o"), window_size=2, saving_mode=saving_mode)
+    paths = nid.mip(ct_dataset["images"], str(tmp_path / "o"), window_size=2, saving_mode=saving_mode)
     assert len(paths) == 2
     assert os.path.isfile(tmp_path / "o" / rel / "case01_mip_axial.nii.gz")
     with pytest.raises(ValueError):
-        nid.mip_dataset(ct_dataset["images"], str(tmp_path / "x"), saving_mode="bogus")
+        nid.mip(ct_dataset["images"], str(tmp_path / "x"), saving_mode="bogus")
 
 
 def test_resampling_shape_and_range(ct_dataset, tmp_path):
@@ -51,13 +51,13 @@ def test_resampling_shape_and_range(ct_dataset, tmp_path):
     ("saving_mode", "rel"), [("case", "case02/case02_resampled.nii.gz"), ("folder", "case02_resampled.nii.gz")]
 )
 def test_resampling_dataset_layout(ct_dataset, tmp_path, saving_mode, rel):
-    nid.resampling_dataset(ct_dataset["images"], str(tmp_path / "o"), (16, 16, 8), saving_mode=saving_mode)
+    nid.resampling(ct_dataset["images"], str(tmp_path / "o"), (16, 16, 8), saving_mode=saving_mode)
     assert nib.load(str(tmp_path / "o" / rel)).shape == (16, 16, 8)
 
 
 def test_registration_chain_case_mode(ct_dataset, tmp_path):
     reg = str(tmp_path / "reg")
-    nid.register_CTA_dataset(
+    nid.register_CTA(
         ct_dataset["images"],
         ct_dataset["masks"],
         ct_dataset["template"],
@@ -73,13 +73,13 @@ def test_registration_chain_case_mode(ct_dataset, tmp_path):
         assert os.path.isfile(os.path.join(reg, case, f"{case}_transformation.tfm"))
         assert not os.path.exists(os.path.join(reg, case, f"{case}_gaussian_filtered.nii.gz"))  # cleanup
 
-    masks = nid.register_mask_dataset(ct_dataset["masks"], reg, reg, str(tmp_path / "m"), saving_mode="case")
+    masks = nid.register_mask(ct_dataset["masks"], reg, reg, str(tmp_path / "m"), saving_mode="case")
     assert len(masks) == 2
     mask = nib.load(masks[0])
     assert mask.shape == template_shape
     assert set(np.unique(mask.get_fdata())) <= {0.0, 1.0}  # nearest neighbour keeps labels
 
-    anns = nid.register_annotation_dataset(
+    anns = nid.register_annotation(
         ct_dataset["annotations"], reg, reg, str(tmp_path / "a"), recalculate_bbox=True, saving_mode="case"
     )
     assert len(anns) == 2
@@ -92,19 +92,17 @@ def test_registration_chain_case_mode(ct_dataset, tmp_path):
 
 
 def test_register_mask_skips_cases_without_transform(ct_dataset, tmp_path, caplog):
-    out = nid.register_mask_dataset(ct_dataset["masks"], str(tmp_path), str(tmp_path), str(tmp_path / "m"))
+    out = nid.register_mask(ct_dataset["masks"], str(tmp_path), str(tmp_path), str(tmp_path / "m"))
     assert out == []
     assert "Transformation file not found" in caplog.text
 
 
 def test_registration_rejects_bad_saving_mode(ct_dataset, tmp_path):
     with pytest.raises(ValueError):
-        nid.register_CTA_dataset(
-            ct_dataset["images"], ct_dataset["masks"], "t", "tm", str(tmp_path), saving_mode="bogus"
-        )
+        nid.register_CTA(ct_dataset["images"], ct_dataset["masks"], "t", "tm", str(tmp_path), saving_mode="bogus")
     for func, folder in (
-        (nid.register_mask_dataset, ct_dataset["masks"]),
-        (nid.register_annotation_dataset, ct_dataset["annotations"]),
+        (nid.register_mask, ct_dataset["masks"]),
+        (nid.register_annotation, ct_dataset["annotations"]),
     ):
         with pytest.raises(ValueError):
             func(folder, str(tmp_path), str(tmp_path), str(tmp_path / "o"), saving_mode="bogus")
@@ -119,14 +117,14 @@ def test_skull_cta_missing_input(ct_dataset, tmp_path):
     with pytest.raises(FileNotFoundError):
         nid.skull_CTA(str(tmp_path / "missing.nii.gz"), str(tmp_path / "o"))
     with pytest.raises(ValueError):
-        nid.skull_CTA_dataset(ct_dataset["images"], str(tmp_path / "o"), saving_mode="bogus")
+        nid.skull_CTA(ct_dataset["images"], str(tmp_path / "o"), saving_mode="bogus")
 
 
 @pytest.mark.fsl
 def test_skull_cta_runs_with_fsl(ct_dataset, tmp_path):
     # Folder name has a space: FSL works in a temp dir, so this must still succeed.
     out_dir = tmp_path / "with space"
-    paths = nid.skull_CTA_dataset(ct_dataset["images"], str(out_dir), saving_mode="folder", cleanup=True)
+    paths = nid.skull_CTA(ct_dataset["images"], str(out_dir), saving_mode="folder", cleanup=True)
     assert len(paths) == 2
     stripped = nib.load(paths[0]).get_fdata()
     assert stripped.min() >= 0 and stripped.max() <= 200  # clip_value default
@@ -217,6 +215,6 @@ def test_register_datasets_strip_only_the_suffix(tmp_path):
     reg = tmp_path / "reg"
     save_nifti(reg / f"{prefix}_registered.nii.gz", zeros)
     sitk.WriteTransform(sitk.Euler3DTransform(), str(reg / f"{prefix}_transformation.tfm"))
-    for func, folder in ((nid.register_mask_dataset, "masks"), (nid.register_annotation_dataset, "ann")):
+    for func, folder in ((nid.register_mask, "masks"), (nid.register_annotation, "ann")):
         out = func(str(tmp_path / folder), str(reg), str(reg), str(tmp_path / "o"), saving_mode="folder")
         assert len(out) == 1

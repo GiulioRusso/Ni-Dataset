@@ -16,19 +16,14 @@ register_annotation(
     registered_path: str,
     output_path: str,
     recalculate_bbox: bool = True,
-    debug: bool = False
-) -> str
+    debug: bool = False,
+    saving_mode: str = "case"
+) -> Union[str, list[str]]
 ```
 
 ## Overview
 
 This function transforms an annotation (typically a bounding box mask) using a previously computed registration transformation. It can either preserve the deformed annotation or create a new tight bounding box around the transformed region, which is particularly useful for maintaining axis-aligned boxes after rotation or spatial transformations.
-
-<br><img src="../../images/register-annotation-1.png" width="100%"><br>
-<br><img src="../../images/register-annotation-2.png" width="100%"><br>
-<br><img src="../../images/register-annotation-3.png" width="100%"><br>
-
-
 
 **Transformation pipeline**:
 1. **Load**: Reads annotation, transformation, and reference image
@@ -49,16 +44,19 @@ With `recalculate_bbox=True` every lesion (connected component of each label val
 
 | Name                    | Type   | Default    | Description                                                                                          |
 |-------------------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `annotation_path`       | `str`  | *required* | Path to the input annotation file ending with `_bbox.nii.gz`.                                       |
+| `annotation_path`       | `str`  | *required* | Path to the input annotation file ending with `_bbox.nii.gz`. Or a folder, see [Folder input](#folder-input). |
 | `transform_path`        | `str`  | *required* | Path to the transformation file (`.tfm`) from a previous registration.                              |
 | `registered_path`  | `str`  | *required* | Path to the registered image that defines the target space and grid.                                |
 | `output_path`           | `str`  | *required* | Path where the transformed annotation will be saved (including filename).                           |
 | `recalculate_bbox`      | `bool` | `True`     | If `True`, creates new axis-aligned bounding box. If `False`, preserves deformed shape.            |
 | `debug`                 | `bool` | `False`    | If `True`, prints detailed information about the transformation and bounding box dimensions.        |
+| `saving_mode` | `str` | `"case"` | Folder input only. Use the value given to `register_CTA` (see below). |
 
 ## Returns
 
 `str` – Path to the saved annotation.
+
+A folder input returns `list[str]`: the saved paths.
 
 ## Output Files
 
@@ -141,6 +139,27 @@ Original Box:        After Rotation:       After Recalculation:
 - Transformation file must exist from a prior registration
 - Reference image defines the target coordinate space
 - All three input files must exist before function call
+
+## Folder input
+
+`annotation_path` may be a folder; `transform_path` and `registered_path` are then folders too, and `output_path` is the output folder. Files are `<PREFIX>_bbox.nii.gz`; those without a transform or registered image are skipped with a warning. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import register_annotation
+
+register_annotation("annotations/", "out/", "out/", "registered_annotations/")
+```
+
+```
+saving_mode="case"
+reads   <transform_path>/<PREFIX>/<PREFIX>_transformation.tfm
+        <registered_path>/<PREFIX>/<PREFIX>_registered.nii.gz
+writes  <output_path>/<PREFIX>/<PREFIX>_registered_bbox.nii.gz
+
+saving_mode="folder"
+the same files without the <PREFIX>/ subfolder; after register_CTA(..., saving_mode="folder"),
+pass its transforms/ and registered/ folders
+```
 
 ## Exceptions
 
@@ -631,7 +650,7 @@ if not success:
 Complete workflow for object detection:
 
 ```python
-from nidataset.preprocessing import register_CTA_dataset, register_annotation
+from nidataset.preprocessing import register_CTA, register_annotation
 import os
 import pandas as pd
 
@@ -651,9 +670,9 @@ def prepare_detection_dataset(base_dir, template_path, template_mask_path):
     print("=" * 60)
     
     # Register all scans
-    register_CTA_dataset(
-        nii_folder=f"{base_dir}/scans/",
-        mask_folder=f"{base_dir}/masks/",
+    register_CTA(
+        nii_path=f"{base_dir}/scans/",
+        mask_path=f"{base_dir}/masks/",
         template_path=template_path,
         template_mask_path=template_mask_path,
         output_path=f"{base_dir}/registered/",

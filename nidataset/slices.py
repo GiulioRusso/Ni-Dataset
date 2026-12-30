@@ -11,9 +11,10 @@ from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
-    list_nifti_files,
+    run_folder,
     strip_nifti_ext,
     validate_nifti_path,
+    validate_saving_mode,
     validate_view,
     warn_if_not_xyz,
 )
@@ -31,6 +32,8 @@ def extract_slices(
     target_size: Optional[tuple[int, int]] = None,
     pad_value: float = 0.0,
     debug: bool = False,
+    saving_mode: str = "case",
+    save_stats: bool = False,
 ) -> list[str]:
     """
     Extracts slices from a NIfTI file and saves them as images .tif, following the structure
@@ -74,6 +77,17 @@ def extract_slices(
         If the view is not 'axial', 'coronal', or 'sagittal'.
         If ``target_size`` is smaller than the original slice dimensions.
 
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed and the flat list of all
+    written paths is returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only. ``"case"`` (default) writes to ``<case>/<view>/``, ``"view"`` writes every
+        slice to ``<view>/``.
+
+    :param save_stats:
+        Folder input only. If ``True``, saves ``<VIEW>_slices_stats.csv`` with the number of slices per
+        file and their total.
+
     Example
     -------
     >>> from nidataset.slices import extract_slices
@@ -99,6 +113,27 @@ def extract_slices(
     ...                pad_value=0.0,
     ...                debug=True)
     """
+    if os.path.isdir(nii_path):
+        validate_view(view)
+        validate_saving_mode(saving_mode, "view")
+        stats: list = []
+
+        def one(path: str) -> list[str]:
+            case = strip_nifti_ext(os.path.basename(path)) if saving_mode == "case" else ""
+            paths = extract_slices(path, os.path.join(output_path, case, view), view, target_size, pad_value, debug)
+            stats.append([os.path.basename(path), len(paths)])
+            return paths
+
+        written = run_folder(nii_path, one, f"Processing {view} slices")
+        if save_stats:
+            stats_file = os.path.join(output_path, f"{view}_slices_stats.csv")
+            with open(stats_file, mode="w", newline="") as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(["FILENAME", "NUM_SLICES"])
+                writer.writerows(stats)
+                writer.writerow(["TOTAL_SLICES", sum(row[1] for row in stats)])
+            logger.info("Slice extraction statistics saved in: '%s'", stats_file)
+        return [p for paths in written for p in paths]
 
     # check if the input file exists and has a valid NIfTI extension
     validate_nifti_path(nii_path)
@@ -193,158 +228,6 @@ def extract_slices(
     return saved_paths
 
 
-def extract_slices_dataset(
-    nii_folder: str,
-    output_path: str,
-    view: str = "axial",
-    saving_mode: str = "case",
-    target_size: Optional[tuple[int, int]] = None,
-    pad_value: float = 0.0,
-    save_stats: bool = False,
-) -> int:
-    """
-    Extracts slices from all NIfTI files in a dataset folder and saves them as images .tif, following the structure
-
-        <NIFTI FILENAME>_<VIEW>_<PROGRESSIVE SLICE NUMBER>.tif
-
-    :param nii_folder:
-        Path to the folder containing all .nii.gz files with shape (X, Y, Z).
-
-    :param output_path:
-        Path where the extracted slices will be saved.
-
-    :param view:
-        Anatomical view for slice extraction:
-
-        - ``"axial"`` → extracts along the Z-axis.
-        - ``"coronal"`` → extracts along the Y-axis.
-        - ``"sagittal"`` → extracts along the X-axis.
-
-    :param saving_mode:
-        - ``"case"`` → creates a folder for each case.
-        - ``"view"`` → saves all slices inside a single view folder.
-
-    :param target_size:
-        Optional target dimensions (height, width) for the output slices. If specified,
-        slices will be padded symmetrically to reach the target size. If ``None``,
-        slices are saved at their original size.
-
-        Example: ``target_size=(512, 512)``
-
-    :param pad_value:
-        Value used for padding when ``target_size`` is specified. Default is ``0.0``.
-
-    :param save_stats:
-        If ``True``, saves a CSV file with FILENAME and NUM_SLICES information per case
-        as ``<VIEW>_slices_stats.csv``.
-
-    :returns:
-        Total slice count across all NIfTI files.
-
-    :raises FileNotFoundError:
-        If the dataset folder does not exist or contains no .nii.gz files.
-
-    :raises ValueError:
-        If an invalid view or saving_mode is provided.
-
-    Example
-    -------
-    >>> from nidataset.slices import extract_slices_dataset
-    >>>
-    >>> # define paths
-    >>> nii_folder = "path/to/dataset"
-    >>> output_path = "path/to/output_directory"
-    >>>
-    >>> # choose the anatomical view ('axial', 'coronal', or 'sagittal')
-    >>> view = "axial"
-    >>>
-    >>> # extract slices without padding
-    >>> extract_slices_dataset(nii_folder=nii_folder,
-    ...                        output_path=output_path,
-    ...                        view=view,
-    ...                        saving_mode="view",
-    ...                        save_stats=True)
-    >>>
-    >>> # extract slices with padding to 512x512
-    >>> extract_slices_dataset(nii_folder=nii_folder,
-    ...                        output_path=output_path,
-    ...                        view=view,
-    ...                        saving_mode="case",
-    ...                        target_size=(512, 512),
-    ...                        pad_value=0.0,
-    ...                        save_stats=True)
-    """
-
-    # get all NIfTI files in the dataset folder (sorted; raises if missing)
-    nii_files = list_nifti_files(nii_folder)
-
-    # validate the view parameter
-    validate_view(view)
-
-    # validate input parameters
-    if saving_mode not in ["case", "view"]:
-        raise ValueError(f"Error: saving_mode must be either 'case' or 'view'. Got '{saving_mode}' instead.")
-
-    # create output dir if it does not exist
-    ensure_dir(output_path)
-
-    # create a single folder if using "view" mode
-    if saving_mode == "view":
-        view_output_dir = os.path.join(output_path, view)
-        ensure_dir(view_output_dir)
-
-    # initialize statistics tracking
-    stats = []
-    total_slices = 0
-    stats_file = os.path.join(output_path, f"{view}_slices_stats.csv") if save_stats else None
-
-    # iterate over nii.gz files with tqdm progress bar
-    for nii_file in tqdm(nii_files, desc=f"Processing {view} slices", unit="file"):
-        # nii.gz file path
-        nii_path = os.path.join(nii_folder, nii_file)
-
-        # extract the filename prefix (case ID)
-        prefix = strip_nifti_ext(os.path.basename(nii_path))
-
-        # update tqdm description with the current file prefix
-        tqdm.write(f"Processing: {prefix}")
-
-        # determine number of slices **before** calling extract_slices
-        try:
-            nii_img = nib.load(nii_path)
-            nii_data = nii_img.get_fdata()
-            num_slices = nii_data.shape[{"axial": 2, "coronal": 1, "sagittal": 0}[view]]
-        except Exception as e:
-            tqdm.write(f"Error processing {nii_file} for statistical analysis: {e}")
-            continue  # skip this file if an error occurs
-
-        # keep track of the total number of slices
-        total_slices += num_slices
-        if save_stats:
-            stats.append([nii_file, num_slices])
-
-        # determine the appropriate output folder
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix, view)
-            ensure_dir(case_output_dir)
-            extract_slices(nii_path, case_output_dir, view, target_size=target_size, pad_value=pad_value, debug=False)
-        else:
-            extract_slices(nii_path, view_output_dir, view, target_size=target_size, pad_value=pad_value, debug=False)
-
-    # save statistics if enabled
-    if save_stats:
-        with open(stats_file, mode="w", newline="") as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(["FILENAME", "NUM_SLICES"])
-            writer.writerows(stats)
-            writer.writerow(["TOTAL_SLICES", total_slices])
-
-        padding_info = f" (with padding to {target_size})" if target_size else ""
-        logger.info(f"\nSlice extraction statistics saved in: '{stats_file}'{padding_info}")
-
-    return total_slices
-
-
 # Annotations
 
 
@@ -365,11 +248,13 @@ def extract_annotations(
     nii_path: str,
     output_path: str,
     view: str = "axial",
-    saving_mode: str = "slice",
+    extraction_mode: str = "slice",
     data_mode: str = "center",
     target_size: Optional[tuple[int, int]] = None,
     debug: bool = False,
     split_components: bool = True,
+    saving_mode: str = "case",
+    save_stats: bool = False,
 ) -> list[str]:
     """
     Extracts annotations from a NIfTI annotation file and saves them as CSV, based on the selected view and named with:
@@ -393,7 +278,7 @@ def extract_annotations(
         - ``"coronal"`` → extracts along the Y-axis (2D: X=Z_3D, Y=X_3D).
         - ``"sagittal"`` → extracts along the X-axis (2D: X=Z_3D, Y=Y_3D).
 
-    :param saving_mode:
+    :param extraction_mode:
         - ``"slice"`` → generates a CSV per slice.
         - ``"volume"`` → generates a single CSV for the whole volume.
 
@@ -407,7 +292,7 @@ def extract_annotations(
         coordinates will be adjusted to account for padding that would be applied to match
         the target size. This ensures annotations align with padded images from ``extract_slices``.
         If ``None``, coordinates are saved at their original values. Note that this is applied only if
-        the saving_mode is ``"slice"``.
+        the extraction_mode is ``"slice"``.
 
         Example: ``target_size=(512, 512)``
 
@@ -428,7 +313,19 @@ def extract_annotations(
     :raises ValueError:
         If the NIfTI file is empty, has invalid extension, or invalid parameters.
         If the view is not 'axial', 'coronal', or 'sagittal'.
-        If the saving_mode and data_mode are not correct.
+        If the extraction_mode and data_mode are not correct.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed and the flat list of all
+    written CSV paths is returned (empty if no file holds an annotation). Files that fail are logged and
+    skipped; if all fail, the first error is raised.
+
+    :param saving_mode:
+        Folder input only. ``"case"`` (default) writes to ``<case>/<view>/``, ``"view"`` writes every
+        CSV to ``<view>/``.
+
+    :param save_stats:
+        Folder input only. If ``True``, saves ``<VIEW>_annotations_stats.csv`` with the number of
+        annotations per file and their total.
 
     Example
     -------
@@ -445,7 +342,7 @@ def extract_annotations(
     >>> extract_annotations(nii_path=nii_path,
     ...                     output_path=output_path,
     ...                     view=view,
-    ...                     saving_mode="slice",
+    ...                     extraction_mode="slice",
     ...                     data_mode="center",
     ...                     debug=True)
     >>>
@@ -453,7 +350,7 @@ def extract_annotations(
     >>> extract_annotations(nii_path=nii_path,
     ...                     output_path=output_path,
     ...                     view=view,
-    ...                     saving_mode="slice",
+    ...                     extraction_mode="slice",
     ...                     data_mode="box",
     ...                     target_size=(512, 512),
     ...                     debug=True)
@@ -462,10 +359,41 @@ def extract_annotations(
     >>> extract_annotations(nii_path=nii_path,
     ...                     output_path=output_path,
     ...                     view=view,
-    ...                     saving_mode="volume",
+    ...                     extraction_mode="volume",
     ...                     data_mode="radius",
     ...                     debug=True)
     """
+    validate_saving_mode(saving_mode, "view")
+    if extraction_mode not in ["slice", "volume"]:
+        raise ValueError(f"Error: extraction_mode must be either 'slice' or 'volume'. Got '{extraction_mode}' instead.")
+    if data_mode not in ["center", "box", "radius"]:
+        raise ValueError(f"Error: data_mode must be either 'center', 'box', or 'radius'. Got '{data_mode}' instead.")
+
+    if os.path.isdir(nii_path):
+        validate_view(view)
+        stats: list = []
+
+        def one(path: str) -> list[str]:
+            case = strip_nifti_ext(os.path.basename(path)) if saving_mode == "case" else ""
+            paths = extract_annotations(
+                path, os.path.join(output_path, case, view), view, extraction_mode, data_mode,
+                target_size, debug, split_components,
+            )  # fmt: skip
+            if save_stats:
+                count = len(_label_boxes(nib.load(path).get_fdata(), split_components))
+                stats.append([os.path.basename(path), count])
+            return paths
+
+        written = run_folder(nii_path, one, "Processing NIfTI files")
+        if save_stats:
+            stats_file = os.path.join(output_path, f"{view}_annotations_stats.csv")
+            with open(stats_file, mode="w", newline="") as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(["FILENAME", "NUM_ANNOTATIONS"])
+                writer.writerows(stats)
+                writer.writerow(["TOTAL_ANNOTATIONS", sum(row[1] for row in stats)])
+            logger.info("Annotation statistics saved in: '%s'", stats_file)
+        return [p for paths in written for p in paths]
 
     # check if the input file exists and has a valid NIfTI extension
     validate_nifti_path(nii_path)
@@ -484,12 +412,6 @@ def extract_annotations(
     # validate NIfTI data dimensions
     if nii_data.ndim != 3:
         raise ValueError(f"Error: expected a 3D NIfTI file. Got shape '{nii_data.shape}' instead.")
-
-    # validate saving_mode and data_mode
-    if saving_mode not in ["slice", "volume"]:
-        raise ValueError("Error: saving_mode must be either 'slice' or 'volume'.")
-    if data_mode not in ["center", "box", "radius"]:
-        raise ValueError("Error: data_mode must be either 'center', 'box', or 'radius'.")
 
     # extract filename prefix
     prefix = strip_nifti_ext(os.path.basename(nii_path))
@@ -625,7 +547,7 @@ def extract_annotations(
     saved_paths = []
 
     # handle extraction mode
-    if saving_mode == "volume":
+    if extraction_mode == "volume":
         csv_file = os.path.join(output_path, f"{prefix}.csv")
         with open(csv_file, mode="w", newline="") as csvfile:
             writer = csv.writer(csvfile)
@@ -750,195 +672,3 @@ def extract_annotations(
             )
 
     return saved_paths
-
-
-def extract_annotations_dataset(
-    nii_folder: str,
-    output_path: str,
-    view: str = "axial",
-    saving_mode: str = "case",
-    extraction_mode: str = "slice",
-    data_mode: str = "center",
-    target_size: Optional[tuple[int, int]] = None,
-    save_stats: bool = False,
-    split_components: bool = True,
-) -> int:
-    """
-    Extracts annotations from all NIfTI annotation files in a dataset folder and saves them as CSV,
-    based on the selected view and named with:
-
-        <NIFTI FILENAME>_<VIEW>_<PROGRESSIVE SLICE NUMBER>.csv
-
-    or
-
-        <NIFTI FILENAME>.csv
-
-    :param nii_folder:
-        Path to the folder containing all .nii.gz files with shape (X, Y, Z).
-
-    :param output_path:
-        Path where the extracted annotations will be saved.
-
-    :param view:
-        Anatomical view for annotation extraction:
-
-        - ``"axial"`` → extracts along the Z-axis.
-        - ``"coronal"`` → extracts along the Y-axis.
-        - ``"sagittal"`` → extracts along the X-axis.
-
-    :param saving_mode:
-        - ``"case"`` → creates a folder for each case.
-        - ``"view"`` → saves all CSVs inside a single folder.
-
-    :param extraction_mode:
-        - ``"slice"`` → generates a CSV per slice.
-        - ``"volume"`` → generates a single CSV for the whole volume.
-
-    :param data_mode:
-        - ``"center"`` → saves the center (X, Y, Z) of the bounding box.
-        - ``"box"`` → saves the bounding box coordinates.
-
-    :param target_size:
-        Optional target dimensions (height, width) for coordinate adjustment. If specified,
-        coordinates will be adjusted to account for padding. This should match the
-        ``target_size`` used in ``extract_slices_dataset`` to ensure alignment between
-        images and annotations. If ``None``, coordinates are saved at their original values.
-
-        Example: ``target_size=(512, 512)``
-
-    :param save_stats:
-        If ``True``, saves a CSV file with FILENAME and NUM_ANNOTATIONS information per
-        case as ``<VIEW>_annotations_stats.csv``.
-
-    :param split_components:
-        If ``True`` (default), count and export every 26-connected component of each
-        label value separately; if ``False``, one annotation per label value.
-
-    :returns:
-        Total annotation count across all NIfTI files.
-
-    :raises FileNotFoundError:
-        If the dataset folder does not exist or contains no .nii.gz files.
-
-    :raises ValueError:
-        If an invalid view, saving_mode or data_mode is provided.
-
-    Example
-    -------
-    >>> from nidataset.slices import extract_annotations_dataset
-    >>>
-    >>> # define paths
-    >>> nii_folder = "path/to/dataset"
-    >>> output_path = "path/to/output_directory"
-    >>>
-    >>> # choose the anatomical view ('axial', 'coronal', or 'sagittal')
-    >>> view = "axial"
-    >>>
-    >>> # extract annotations without padding adjustment
-    >>> extract_annotations_dataset(nii_folder=nii_folder,
-    ...                             output_path=output_path,
-    ...                             view=view,
-    ...                             saving_mode="view",
-    ...                             extraction_mode="slice",
-    ...                             data_mode="center",
-    ...                             save_stats=True)
-    >>>
-    >>> # extract annotations with padding adjustment to match 512x512 images
-    >>> extract_annotations_dataset(nii_folder=nii_folder,
-    ...                             output_path=output_path,
-    ...                             view=view,
-    ...                             saving_mode="case",
-    ...                             extraction_mode="slice",
-    ...                             data_mode="box",
-    ...                             target_size=(512, 512),
-    ...                             save_stats=True)
-    """
-
-    # get all NIfTI files in the dataset folder (sorted; raises if missing)
-    nii_files = list_nifti_files(nii_folder)
-
-    # validate the view parameter
-    validate_view(view)
-
-    # validate modes
-    if saving_mode not in ["case", "view"]:
-        raise ValueError(f"Error: saving_mode must be either 'case' or 'view'. Got '{saving_mode}' instead.")
-    if extraction_mode not in ["slice", "volume"]:
-        raise ValueError(f"Error: extraction_mode must be either 'slice' or 'volume'. Got '{extraction_mode}' instead.")
-    if data_mode not in ["center", "box", "radius"]:
-        raise ValueError(f"Error: data_mode must be either 'center', 'box', 'radius'. Got '{data_mode}' instead.")
-
-    # create output dir if it does not exist
-    ensure_dir(output_path)
-
-    # create a single folder for the chosen view if using "view" mode
-    if saving_mode == "view":
-        view_output_dir = os.path.join(output_path, view)
-        ensure_dir(view_output_dir)
-
-    # initialize statistics tracking
-    stats = []
-    total_annotations = 0
-    stats_file = os.path.join(output_path, f"{view}_annotations_stats.csv") if save_stats else None
-
-    # iterate over nii.gz files with tqdm progress bar
-    for nii_file in tqdm(nii_files, desc="Processing NIfTI files", unit="file"):
-        # nii.gz file path
-        nii_path = os.path.join(nii_folder, nii_file)
-
-        # extract the filename prefix (case ID)
-        prefix = strip_nifti_ext(os.path.basename(nii_path))
-
-        # update tqdm description with the current file prefix
-        tqdm.write(f"Processing: {prefix}")
-
-        # determine the number of annotations **before** calling extract_annotations
-        try:
-            nii_img = nib.load(nii_path)
-            nii_data = nii_img.get_fdata()
-            num_annotations = len(_label_boxes(nii_data, split_components))
-        except Exception as e:
-            tqdm.write(f"Error processing {nii_file} for statistical analysis: {e}")
-            continue  # skip this file if an error occurs
-
-        # keep track of the total number of annotations
-        total_annotations += num_annotations
-        if save_stats:
-            stats.append([nii_file, num_annotations])
-
-        # determine the appropriate output folder
-        if saving_mode == "case":
-            case_output_dir = os.path.join(output_path, prefix, view)
-            ensure_dir(case_output_dir)
-            extract_annotations(
-                nii_path,
-                case_output_dir,
-                view,
-                extraction_mode,
-                data_mode,
-                target_size=target_size,
-                split_components=split_components,
-            )
-        else:
-            extract_annotations(
-                nii_path,
-                view_output_dir,
-                view,
-                extraction_mode,
-                data_mode,
-                target_size=target_size,
-                split_components=split_components,
-            )
-
-    # save statistics if enabled
-    if save_stats:
-        with open(stats_file, mode="w", newline="") as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(["FILENAME", "NUM_ANNOTATIONS"])
-            writer.writerows(stats)
-            writer.writerow(["TOTAL_ANNOTATIONS", total_annotations])
-
-        padding_info = f" (with padding adjustment to {target_size})" if target_size else ""
-        logger.info(f"\nAnnotation statistics saved in: '{stats_file}'{padding_info}")
-
-    return total_annotations

@@ -13,10 +13,12 @@ Extract 2D slices from a 3D NIfTI volume along a specified anatomical plane and 
 extract_slices(
     nii_path: str,
     output_path: str,
-    view: str = 'axial',
+    view: str = "axial",
     target_size: Optional[tuple[int, int]] = None,
     pad_value: float = 0.0,
-    debug: bool = False
+    debug: bool = False,
+    saving_mode: str = "case",
+    save_stats: bool = False
 ) -> list[str]
 ```
 
@@ -31,22 +33,26 @@ This function converts a 3D medical imaging volume into a series of 2D slices al
 
 The function supports optional padding to create uniformly sized slices across datasets with varying dimensions.
 
-View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.md) first.
 
 ## Parameters
 
 | Name          | Type                        | Default    | Description                                                                                          |
 |---------------|-----------------------------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`                       | *required* | Path to the input NIfTI volume in `.nii.gz` or `.nii` format.                                                 |
+| `nii_path`    | `str`                       | *required* | Path to the input NIfTI volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`                       | *required* | Directory where extracted slices will be saved. Created automatically if it doesn't exist.          |
 | `view`        | `str`                       | `"axial"`  | Anatomical view for extraction: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
 | `target_size` | `Optional[Tuple[int, int]]` | `None`     | Target dimensions (height, width) for padding. If `None`, slices saved at original size.           |
 | `pad_value`   | `float`                     | `0.0`      | Value used for padding when `target_size` is specified.                                             |
 | `debug`       | `bool`                      | `False`    | If `True`, prints extraction details including slice count and padding information.                 |
+| `saving_mode` | `str` | `"case"` | Folder input only. `"case"` writes to `<case>/<view>/`, `"view"` writes every case to `<view>/`. |
+| `save_stats` | `bool` | `False` | Folder input only. Saves `<VIEW>_slices_stats.csv` (`FILENAME`, `NUM_SLICES`, and a total row). |
 
 ## Returns
 
 `list[str]` – Paths of the saved TIFF files.
+
+A folder input returns a flat `list[str]` of all saved TIFF paths.
 
 ## Output Files
 
@@ -95,6 +101,26 @@ Slices are padded symmetrically to match the specified dimensions:
 ```
 
 **Validation**: The function raises an error if `target_size` is smaller than the original slice dimensions.
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import extract_slices
+
+extract_slices("scans/", "out/", view="axial", target_size=(512, 512), save_stats=True)
+```
+
+```
+saving_mode="case"                      saving_mode="view"
+out/                                    out/
+└── case_001/axial/                     └── axial/
+    ├── case_001_axial_000.tif              ├── case_001_axial_000.tif
+    └── case_001_axial_001.tif              └── case_002_axial_000.tif
+```
+
+With `target_size`, give `extract_annotations` the same value so coordinates stay aligned.
 
 ## Exceptions
 
@@ -232,7 +258,7 @@ extract_annotations(
     nii_path=mask_file,
     output_path="training/labels/",
     view="axial",
-    saving_mode="slice",
+    extraction_mode="slice",
     data_mode="box",
     target_size=uniform_size,  # Must match image extraction
     debug=True

@@ -20,7 +20,7 @@ import nibabel as nib
 import numpy as np
 from PIL import Image
 
-from .._helpers import ensure_dir, logger, strip_nifti_ext
+from .._helpers import ensure_dir, logger
 
 # Overlay colours (RGB) and blend strength.
 _MASK_RGB = (60, 200, 90)
@@ -140,11 +140,3 @@ def thumbnail_grid(specs: list[dict[str, str | None]], output_path: str, cell_si
     grid.save(output_path)
     logger.info("thumbnail_grid saved: '%s' (%d rows)", output_path, len(rows))
     return output_path
-
-
-def _label(spec: dict[str, str | None]) -> str:
-    """Best-effort row label for a spec (used by the CLI)."""
-    if spec.get("label"):
-        return str(spec["label"])
-    img = spec.get("image") or ""
-    return strip_nifti_ext(os.path.basename(img))

@@ -16,17 +16,14 @@ skull_CTA(
     f_value: float = 0.1,
     clip_value: tuple = (0, 200),
     cleanup: bool = False,
-    debug: bool = False
-) -> str
+    debug: bool = False,
+    saving_mode: str = "case"
+) -> Union[str, list[str]]
 ```
 
 ## Overview
 
 This function implements a multi-stage skull-stripping pipeline specifically designed for contrast-enhanced angiography imaging. The pipeline combines intensity preprocessing with FSL's Brain Extraction Tool (BET) to isolate brain tissue and vasculature from skull and non-brain structures.
-
-<br><img src="../../images/skull-CTA-1.png" width="100%"><br>
-<br><img src="../../images/skull-CTA-2.png" width="100%"><br>
-<br><img src="../../images/skull-CTA-3.png" width="100%"><br>
 
 **Processing pipeline**:
 1. **Initial thresholding**: Clip intensities to [0, 100] range
@@ -46,16 +43,19 @@ This is essential for:
 
 | Name          | Type    | Default    | Description                                                                                          |
 |---------------|---------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`    | `str`   | *required* | Path to the input angiography volume in `.nii.gz` or `.nii` format.                                           |
+| `nii_path`    | `str`   | *required* | Path to the input angiography volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`   | *required* | Directory where all outputs will be saved. Created automatically if it doesn't exist.               |
 | `f_value`     | `float` | `0.1`      | Fractional intensity threshold for BET (0-1). Lower values = more aggressive stripping.             |
 | `clip_value`  | `tuple` | `(0, 200)` | Intensity range `(min, max)` for final clipping after skull removal.                                |
 | `cleanup`     | `bool`  | `False`    | If `True`, deletes intermediate files. Mask and final clipped volume always retained.               |
 | `debug`       | `bool`  | `False`    | If `True`, prints detailed information about output file locations.                                 |
+| `saving_mode` | `str` | `"case"` | Folder input only. `"case"`: one subfolder per input. `"folder"`: images in `skulled/`, masks in `masks/`. |
 
 ## Returns
 
 `str` – Path to the skull-stripped, clipped volume. The mask is saved next to it.
+
+A folder input returns `list[str]`: the clipped skull-stripped images.
 
 ## Output Files
 
@@ -177,6 +177,25 @@ export FSLDIR PATH
 - **Run from terminal**: Execute Python scripts from command line, not IDE
 - **Environment variables**: FSL paths must be in shell environment
 - **Command**: `python3 script.py` (not from IDE's run button)
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import skull_CTA
+
+skull_CTA("scans/", "out/", f_value=0.1, saving_mode="folder", cleanup=True)
+```
+
+```
+saving_mode="folder"
+out/
+├── skulled/   <PREFIX>_skulled_clipped.nii.gz
+└── masks/     <PREFIX>_skulled_mask.nii.gz
+```
+
+In `"folder"` mode the `_temp_<PREFIX>/` working folders are kept unless `cleanup=True`.
 
 ## Exceptions
 

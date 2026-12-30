@@ -10,17 +10,17 @@ import logging
 import os
 import random
 import re
-from typing import Optional
+from typing import Optional, Union
 
 import nibabel as nib
 import numpy as np
 from scipy.ndimage import distance_transform_edt
-from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
     find_mask,
     list_nifti_files,
+    run_folder,
     validate_nifti_path,
     warn_if_affine_differs,
 )
@@ -39,7 +39,8 @@ def compare_volumes(
     metrics: Optional[list[str]] = None,
     mask_path: Optional[str] = None,
     debug: bool = False,
-) -> dict[str, float]:
+    output_path: Optional[str] = None,
+) -> Union[dict[str, float], str]:
     """
     Compute voxel-wise similarity metrics between two NIfTI volumes.
 
@@ -85,6 +86,13 @@ def compare_volumes(
         If the volumes or the mask have different shapes, or unknown metrics are
         requested. Different affines only log a warning.
 
+    ``nii_path_a`` and ``nii_path_b`` may also be two folders: files are matched by filename, the results
+    are written to ``output_path/volume_comparison.csv`` and its path is returned. Files that fail are
+    logged and skipped; if all fail, the first error is raised. ``mask_path`` is not supported here.
+
+    :param output_path:
+        Folder input only (required there): directory for the CSV.
+
     Example
     -------
     >>> from nidataset.analysis import compare_volumes
@@ -97,6 +105,32 @@ def compare_volumes(
     >>> print(results)
     {'dice': 0.87, 'hausdorff': 4.2}
     """
+    if os.path.isdir(nii_path_a):
+        if output_path is None:
+            raise ValueError("Error: output_path is required to compare two folders.")
+        if mask_path is not None:
+            raise ValueError("Error: mask_path is not supported when comparing folders.")
+        common = set(list_nifti_files(nii_path_a)) & set(list_nifti_files(nii_path_b))
+        if not common:
+            raise FileNotFoundError("No matching NIfTI filenames found between the two folders.")
+        names = list(_METRICS) if metrics is None else metrics
+
+        def one(path_a: str) -> Optional[list]:
+            name = os.path.basename(path_a)
+            if name not in common:
+                return None
+            result = compare_volumes(path_a, os.path.join(nii_path_b, name), metrics=names, debug=debug)
+            return [name] + [result.get(m, "") for m in names]
+
+        rows = run_folder(nii_path_a, one, "Comparing volumes")
+        ensure_dir(output_path)
+        csv_path = os.path.join(output_path, "volume_comparison.csv")
+        with open(csv_path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["FILENAME"] + [m.upper() for m in names])
+            writer.writerows(rows)
+        logger.info("Comparison results saved in: '%s'", csv_path)
+        return csv_path
 
     if metrics is None:
         metrics = list(_METRICS)
@@ -107,6 +141,8 @@ def compare_volumes(
 
     validate_nifti_path(nii_path_a)
     validate_nifti_path(nii_path_b)
+    if output_path is not None:
+        raise ValueError("Error: output_path is for folder input; two files return a dict.")
 
     img_a, img_b = nib.load(nii_path_a), nib.load(nii_path_b)
     data_a = img_a.get_fdata()
@@ -196,64 +232,12 @@ def compare_volumes(
     return results
 
 
-def compare_volumes_dataset(
-    nii_folder_a: str, nii_folder_b: str, output_path: str, metrics: Optional[list[str]] = None, debug: bool = False
-) -> str:
-    """
-    Compute comparison metrics between matching NIfTI files in two folders.
-
-    Files are matched by filename. Results are saved as
-    ``volume_comparison.csv``.
-
-    :param nii_folder_a: First folder of NIfTI files.
-    :param nii_folder_b: Second folder of NIfTI files.
-    :param output_path:  Directory for the output CSV.
-    :param metrics:      List of metric names (see ``compare_volumes``).
-    :param debug:        If ``True``, logs details.
-
-    :returns: Path to the saved CSV file.
-
-    Example
-    -------
-    >>> compare_volumes_dataset("pred/", "gt/", "output/", metrics=["dice", "mse"])
-    """
-
-    files_a = set(list_nifti_files(nii_folder_a))
-    files_b = set(list_nifti_files(nii_folder_b))
-    common = sorted(files_a & files_b)
-
-    if not common:
-        raise FileNotFoundError("No matching NIfTI filenames found between the two folders.")
-
-    ensure_dir(output_path)
-
-    if metrics is None:
-        metrics = list(_METRICS)
-
-    rows = []
-    for fname in tqdm(common, desc="Comparing volumes", unit="file"):
-        path_a = os.path.join(nii_folder_a, fname)
-        path_b = os.path.join(nii_folder_b, fname)
-        try:
-            result = compare_volumes(path_a, path_b, metrics=metrics, debug=debug)
-            rows.append([fname] + [result.get(m, "") for m in metrics])
-        except Exception as e:
-            logger.warning("Error comparing %s: %s", fname, e)
-
-    csv_path = os.path.join(output_path, "volume_comparison.csv")
-    with open(csv_path, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["FILENAME"] + [m.upper() for m in metrics])
-        writer.writerows(rows)
-
-    logger.info("Comparison results saved in: '%s'", csv_path)
-    return csv_path
-
-
 # Intensity statistics
 
 
-def compute_volume_statistics(nii_path: str, mask_path: Optional[str] = None, debug: bool = False) -> dict[str, float]:
+def compute_volume_statistics(
+    nii_path: str, mask_path: Optional[str] = None, debug: bool = False, output_path: Optional[str] = None
+) -> Union[dict[str, float], str]:
     """
     Compute detailed intensity statistics for a single NIfTI volume.
 
@@ -269,13 +253,47 @@ def compute_volume_statistics(nii_path: str, mask_path: Optional[str] = None, de
 
     :raises ValueError: If the mask is empty or its shape differs from the volume.
 
+    ``nii_path`` may also be a folder: one row per file is written to ``output_path/volume_statistics.csv``
+    and its path is returned. ``mask_path`` is then a folder of masks named like the scan or
+    ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a warning. Files that fail are logged
+    and skipped; if all fail, the first error is raised.
+
+    :param output_path:
+        Folder input only (required there): directory for the CSV.
+
     Example
     -------
     >>> stats = compute_volume_statistics("scan.nii.gz")
     >>> print(stats["mean"], stats["std"])
     """
+    if os.path.isdir(nii_path):
+        if output_path is None:
+            raise ValueError("Error: output_path is required for folder input.")
+
+        def one(path: str) -> Optional[tuple]:
+            name = os.path.basename(path)
+            mask = None
+            if mask_path is not None:
+                mask = find_mask(mask_path, name)
+                if mask is None:
+                    logger.warning("No mask found for %s in '%s', skipping.", name, mask_path)
+                    return None
+            return name, compute_volume_statistics(path, mask, debug)
+
+        rows = run_folder(nii_path, one, "Computing statistics")
+        header = sorted(rows[0][1]) if rows else []
+        ensure_dir(output_path)
+        csv_path = os.path.join(output_path, "volume_statistics.csv")
+        with open(csv_path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["FILENAME"] + [h.upper() for h in header])
+            writer.writerows([name] + [stats[k] for k in header] for name, stats in rows)
+        logger.info("Volume statistics saved in: '%s'", csv_path)
+        return csv_path
 
     validate_nifti_path(nii_path)
+    if output_path is not None:
+        raise ValueError("Error: output_path is for folder input; a single file returns a dict.")
     data = nib.load(nii_path).get_fdata()
 
     if mask_path is not None:
@@ -326,61 +344,6 @@ def compute_volume_statistics(nii_path: str, mask_path: Optional[str] = None, de
             logger.info("  %s: %s", k, v)
 
     return stats
-
-
-def compute_volume_statistics_dataset(
-    nii_folder: str, output_path: str, mask_folder: Optional[str] = None, debug: bool = False
-) -> str:
-    """
-    Compute intensity statistics for all NIfTI files in a folder and save
-    as ``volume_statistics.csv``.
-
-    :param nii_folder:  Folder containing NIfTI files.
-    :param output_path: Directory for the output CSV.
-    :param mask_folder: Optional folder with matching mask files, named like the
-                        scan or ``<PREFIX>_mask.nii.gz``. Scans without a mask,
-                        or with an empty or wrong-shaped one, are skipped with
-                        a warning.
-    :param debug:       If ``True``, logs details.
-
-    :returns: Path to the saved CSV file.
-
-    Example
-    -------
-    >>> compute_volume_statistics_dataset("scans/", "output/")
-    """
-
-    nii_files = list_nifti_files(nii_folder)
-    ensure_dir(output_path)
-
-    all_rows = []
-    header = None
-
-    for nii_file in tqdm(nii_files, desc="Computing statistics", unit="file"):
-        nii_path = os.path.join(nii_folder, nii_file)
-        mask_path = None
-        if mask_folder is not None:
-            mask_path = find_mask(mask_folder, nii_file)
-            if mask_path is None:
-                logger.warning("No mask found for %s in '%s', skipping.", nii_file, mask_folder)
-                continue
-
-        try:
-            stats = compute_volume_statistics(nii_path, mask_path=mask_path, debug=debug)
-            if header is None:
-                header = sorted(stats.keys())
-            all_rows.append([nii_file] + [stats[k] for k in header])
-        except Exception as e:
-            logger.warning("Error computing stats for %s: %s", nii_file, e)
-
-    csv_path = os.path.join(output_path, "volume_statistics.csv")
-    with open(csv_path, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["FILENAME"] + [h.upper() for h in (header or [])])
-        writer.writerows(all_rows)
-
-    logger.info("Volume statistics saved in: '%s'", csv_path)
-    return csv_path
 
 
 # Dataset splitting

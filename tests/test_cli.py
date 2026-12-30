@@ -10,7 +10,9 @@ import SimpleITK as sitk
 from conftest import save_nifti
 from PIL import Image
 
+import nidataset as nid
 from nidataset.cli import main as nii
+from nidataset.templates import MNI152_BRAIN, MNI152_BRAIN_MASK
 
 
 @pytest.fixture
@@ -338,6 +340,22 @@ def test_nii_register_chain(ct_dataset, tmp_path, capsys):
         (out,) = _run(capsys, command, source, tmp_path / "moved", *moved)
         assert out == str(tmp_path / "moved" / name)
         assert np.unique(_data(out)).tolist() == [0, 1]
+
+
+def test_nii_register_template_default(scan, tmp_path, capsys, monkeypatch):
+    seen = {}
+
+    def fake(nii_path, **kwargs):
+        seen.update(kwargs)
+        return "out.nii.gz"
+
+    monkeypatch.setattr(nid, "register_CTA", fake)
+    args = ["register", scan, tmp_path / "o", "--mask", scan]
+    _run(capsys, *args)
+    assert (seen["template_path"], seen["template_mask_path"]) == (MNI152_BRAIN, MNI152_BRAIN_MASK)
+    for flag in ("--template", "--template-mask"):
+        assert nii([str(a) for a in [*args, flag, scan]]) == 2
+        assert "both --template and --template-mask" in capsys.readouterr().err
 
 
 def test_nii_numpy_roundtrip(scan, tmp_path, capsys):

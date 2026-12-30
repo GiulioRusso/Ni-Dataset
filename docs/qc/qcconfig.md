@@ -35,9 +35,6 @@ cfg = QCConfig(expected_orientation="RAS", affine_atol=1e-3)
 | `warn_bbox_touches_border` | `bool` | `True` | Warn if the annotation bbox touches the volume border. |
 | `max_workers` | `int` | `4` | Thread workers for dataset scans (deterministic output). |
 
-The reasoning behind each default is documented in
-[`QC_DESIGN.md`](https://github.com/GiulioRusso/Ni-Dataset/blob/main/docs/QC_DESIGN.md).
-
 ## Loading from a file
 
 ```python

@@ -5,11 +5,12 @@ Provides common validation, file discovery, and directory creation utilities
 to eliminate duplicated boilerplate across the package.
 """
 
+import functools
+import inspect
 import json
 import logging
 import os
-from collections.abc import Generator
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import nibabel as nib
 import numpy as np
@@ -66,47 +67,65 @@ def ensure_dir(path: str) -> None:
     os.makedirs(path, exist_ok=True)
 
 
-def iterate_nifti_dataset(
-    folder: str,
-) -> Generator[tuple[str, str], None, None]:
+def run_folder(folder: str, per_file: Callable[[str], Any], desc: str) -> list:
     """
-    Yield ``(full_path, prefix)`` for every NIfTI file in *folder* (sorted).
+    Call ``per_file(path)`` for every NIfTI in *folder* (sorted), the shared loop of folder inputs.
+
+    A file that raises is logged and skipped. ``None`` means *per_file* skipped it on purpose
+    (e.g. no matching mask) and is left out of the result.
 
     :raises FileNotFoundError: If the folder does not exist or has no NIfTI files.
-    """
-    for fname in list_nifti_files(folder):
-        yield os.path.join(folder, fname), strip_nifti_ext(fname)
-
-
-def run_nifti_dataset(
-    per_file: Callable[..., str],
-    nii_folder: str,
-    output_path: str,
-    desc: str,
-    debug: bool = False,
-    **kwargs,
-) -> list[str]:
-    """
-    Apply *per_file* to every NIfTI in *nii_folder* with a tqdm progress bar.
-
-    *per_file* must accept ``(nii_path, output_path, **kwargs, debug=...)`` and
-    return the output path. Failures are logged and skipped, matching the
-    per-module ``*_dataset`` idiom.
-
-    :returns: List of output paths for the files that succeeded.
+    :raises Exception: The first error, if at least one file raised and none succeeded.
     """
     from tqdm import tqdm  # local import: keeps import-time deps minimal
 
-    nii_files = list_nifti_files(nii_folder)
-    ensure_dir(output_path)
-    results: list[str] = []
-    for nii_file in tqdm(nii_files, desc=desc, unit="file"):
-        nii_path = os.path.join(nii_folder, nii_file)
+    results: list = []
+    errors: list[Exception] = []
+    for name in tqdm(list_nifti_files(folder), desc=desc, unit="file"):
         try:
-            results.append(per_file(nii_path, output_path, debug=debug, **kwargs))
+            result = per_file(os.path.join(folder, name))
         except Exception as e:
-            logger.warning("Error processing %s: %s", nii_file, e)
+            errors.append(e)
+            logger.warning("Error processing %s: %s", name, e)
+            continue
+        if result is not None:
+            results.append(result)
+    if errors and not results:
+        raise errors[0]  # most likely a wrong argument: don't hide it behind warnings
     return results
+
+
+def folder_input(desc: str) -> Callable:
+    """
+    Let a ``func(path, ...)`` also take a folder as ``path``: it runs on every NIfTI in it
+    with the other arguments unchanged and returns the list of results.
+    """
+
+    def decorate(func: Callable) -> Callable:
+        first = next(iter(inspect.signature(func).parameters))
+
+        @functools.wraps(func)  # inspect.signature still reports func's parameters
+        def wrapper(*args, **kwargs):
+            path = args[0] if args else kwargs.get(first)
+            if path is None or not os.path.isdir(path):
+                return func(*args, **kwargs)
+
+            def one(file_path: str):
+                if args:
+                    return func(file_path, *args[1:], **kwargs)
+                return func(**{**kwargs, first: file_path})
+
+            return run_folder(path, one, desc)
+
+        return wrapper
+
+    return decorate
+
+
+def validate_saving_mode(saving_mode: str, other: str) -> None:
+    """:raises ValueError: If *saving_mode* is neither ``"case"`` nor *other*."""
+    if saving_mode not in ("case", other):
+        raise ValueError(f"Error: saving_mode must be either 'case' or '{other}'. Got '{saving_mode}' instead.")
 
 
 def validate_view(view: str) -> None:

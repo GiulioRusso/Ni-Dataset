@@ -21,13 +21,14 @@ output: output           # run folder
 steps:                   # run in order
   - op: extract_slices
     views: [axial, coronal, sagittal]   # optional: one run per view
-    nii_folder: "{images}"              # other keys = kwargs of the op
+    nii_path: "{images}"                # other keys = kwargs of the op
     saving_mode: view
 ```
 
 - Every key besides `op`, `name`, `views` is passed to the underlying nidataset
-  function, so that function's docs are the reference for its options.
-- Strings may use `{<dataset key>}`, `{output}` and `{view}`. Quote them in YAML.
+  function, so that function's docs are the reference for its options. Path
+  arguments such as `nii_path` or `mask_path` take a single file or a folder.
+- Strings may use `{<dataset key>}`, `{output}`, `{view}`, `{mni152_brain}` and `{mni152_brain_mask}`. Quote them in YAML.
 - Each step writes to `{output}/<name>` (`name` defaults to `op`; set it when an op
   appears twice). Later steps read earlier outputs via `{output}/<name>/...`.
 - The whole config is validated before anything runs: unknown ops, bad kwargs,
@@ -42,15 +43,15 @@ also has DICOM conversion, reorientation, resampling to a spacing, windowing, no
 
 | op | nidataset function |
 |----|--------------------|
-| `extract_slices` | `extract_slices_dataset` |
-| `extract_annotations` | `extract_annotations_dataset` |
+| `extract_slices` | `extract_slices` |
+| `extract_annotations` | `extract_annotations` |
 | `draw_annotations` | `draw_2D_annotations` |
-| `skull_strip` | `skull_CTA_dataset` (needs FSL: `bet`, `fslmaths`) |
-| `register` | `register_CTA_dataset` |
-| `register_mask` | `register_mask_dataset` |
-| `register_annotation` | `register_annotation_dataset` |
-| `mip` | `mip_dataset` |
-| `resample` | `resampling_dataset` |
+| `skull_strip` | `skull_CTA` (needs FSL: `bet`, `fslmaths`) |
+| `register` | `register_CTA` |
+| `register_mask` | `register_mask` |
+| `register_annotation` | `register_annotation` |
+| `mip` | `mip` |
+| `resample` | `resampling` |
 | `qc_volume` | `qc.check_volume` → `<case>_qc.json` (`nii_path`, optional `config_path`) |
 | `qc_dataset` | `qc.check_dataset` → `qc_dataset.json` (`dataset_path`, optional `config_path`) |
 
@@ -73,9 +74,9 @@ run stops.
 
 Point `dataset:` at your folders. Naming conventions the registration ops rely on:
 image `<case>.nii.gz`, brain mask `<case>_mask.nii.gz`, annotation `<case>_bbox.nii.gz`.
-For a real template (e.g. MNI152) set `template` / `template_mask` to its brain and
-brain-mask files and drop the `number_iterations` / `metric_sampling_percentage`
-overrides (they are tuned for the tiny synthetic volumes).
+For real scans set `template_path: "{mni152_brain}"` and `template_mask_path: "{mni152_brain_mask}"`
+(the bundled MNI152) or point `template` / `template_mask` at your own files, and drop the
+`number_iterations` / `metric_sampling_percentage` overrides (tuned for the tiny synthetic volumes).
 
 **Skull stripping** needs FSL on `PATH`. Run from a terminal that sources FSL's
 profile (IDEs often don't). Paths with spaces are fine: FSL works in a temp dir.

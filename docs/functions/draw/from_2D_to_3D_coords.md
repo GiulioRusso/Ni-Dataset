@@ -18,7 +18,7 @@ from_2D_to_3D_coords(
 
 ## Overview
 
-Maps annotations made on 2D slices (the convention of [`extract_annotations`](../slices/extract_annotations.html)) back to the volume's array axes `(X, Y, Z)`.
+Maps annotations made on 2D slices (the convention of [`extract_annotations`](../slices/extract_annotations.md)) back to the volume's array axes `(X, Y, Z)`.
 
 | `view`       | 3D `(X, Y, Z)` = 2D  |
 |--------------|----------------------|
@@ -79,7 +79,7 @@ for view in ["axial", "coronal", "sagittal"]:
 
 ### Keep a score column
 
-Extra columns are not accepted: pass the coordinates only and join the rest afterwards. [`draw_3D_boxes`](draw_3D_boxes.html) can then use `SCORE`.
+Extra columns are not accepted: pass the coordinates only and join the rest afterwards. [`draw_3D_boxes`](draw_3D_boxes.md) can then use `SCORE`.
 
 ```python
 from nidataset.draw import draw_3D_boxes

@@ -1,0 +1,42 @@
+MNI ICBM 152 Nonlinear Asymmetric template, version 2009c
+
+The two .nii.gz files in this directory are derived from this template and are
+distributed under the notice below (verbatim copy of the COPYING file in the
+original archive). This notice applies to these files only; the rest of
+nidataset is MIT licensed.
+
+--------------------------------------------------------------------------------
+Copyright (C) 1993-2004 Louis Collins, McConnell Brain
+Imaging Centre, Montreal Neurological Institute, McGill University.
+Permission to use, copy, modify, and distribute this software and
+its documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies.  The
+authors and McGill University make no representations about the
+suitability of this software for any purpose.  It is provided "as
+is" without express or implied warranty.  The authors are not
+responsible for any data loss, equipment damage, property loss, or
+injury to subjects or patients resulting from the use or misuse of
+this software package. 
+--------------------------------------------------------------------------------
+
+Source
+  https://www.bic.mni.mcgill.ca/~vfonov/icbm/2009/mni_icbm152_nlin_asym_09c_nifti.zip
+  (template page: https://nist.mni.mcgill.ca/?p=904)
+
+Modifications
+  mni152_2009c_asym_t1_brain.nii.gz: the T1w template multiplied by its brain
+    mask (zero outside), negative values clipped to 0, intensities linearly
+    rescaled to 0-255 and stored as uint8.
+  mni152_2009c_asym_brain_mask.nii.gz: the brain mask stored as uint8 (0/1).
+  Voxel grid (1 mm) and affine are unchanged; sform and qform codes are 4 (MNI152).
+
+Please cite
+  V. Fonov, A. C. Evans, K. Botteron, C. R. Almli, R. C. McKinstry,
+  D. L. Collins and the Brain Development Cooperative Group. Unbiased average
+  age-appropriate atlases for pediatric studies. NeuroImage 54(1), 2011.
+  https://doi.org/10.1016/j.neuroimage.2010.07.033
+
+  V. S. Fonov, A. C. Evans, R. C. McKinstry, C. R. Almli and D. L. Collins.
+  Unbiased nonlinear average age-appropriate brain templates from birth to
+  adulthood. NeuroImage 47, Supplement 1, 2009, S102.
+  https://doi.org/10.1016/S1053-8119(09)70884-5

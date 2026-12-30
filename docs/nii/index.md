@@ -15,15 +15,18 @@ the other commands inspect or change volumes.
 
 ## Commands
 
+The Python functions below, like the commands, take a NIfTI file or a folder (`crop_volume`, `nifti_to_dicom` and
+`list_dicom_series` excepted; `dicom_to_nifti` converts a whole tree with `all_series=True`).
+
 | Task | Python | `nii` command |
 |------|--------|---------------|
-| Reorient to RAS | [`reorient`](reorient.md) / [`_dataset`](reorient_dataset.md) | `nii reorient` |
-| Rotate by 90 degree steps | [`rotate_volume`](rotate_volume.md) / [`_dataset`](rotate_volume_dataset.md) | `nii rotate` |
-| Mirror along an axis | [`flip_volume`](flip_volume.md) / [`_dataset`](flip_volume_dataset.md) | `nii flip` |
+| Reorient to RAS | [`reorient`](reorient.md) | `nii reorient` |
+| Rotate by 90 degree steps | [`rotate_volume`](rotate_volume.md) | `nii rotate` |
+| Mirror along an axis | [`flip_volume`](flip_volume.md) | `nii flip` |
 | Crop to a box | [`crop_volume`](crop_volume.md) | `nii crop` |
-| Crop to the foreground | [`crop_to_content`](crop_to_content.md) / [`_dataset`](crop_to_content_dataset.md) | `nii crop-content` |
-| Rescale intensities | [`rescale_intensity`](rescale_intensity.md) / [`_dataset`](rescale_intensity_dataset.md) | `nii rescale` |
-| DICOM to NIfTI | [`dicom_to_nifti`](dicom_to_nifti.md) / [`_dataset`](dicom_to_nifti_dataset.md), [`list_dicom_series`](list_dicom_series.md) | `nii from-dicom` |
+| Crop to the foreground | [`crop_to_content`](crop_to_content.md) | `nii crop-content` |
+| Rescale intensities | [`rescale_intensity`](rescale_intensity.md) | `nii rescale` |
+| DICOM to NIfTI | [`dicom_to_nifti`](dicom_to_nifti.md), [`list_dicom_series`](list_dicom_series.md) | `nii from-dicom` |
 | NIfTI to DICOM | [`nifti_to_dicom`](nifti_to_dicom.md) | `nii to-dicom` |
 
 All other commands (info, stats, compare, split, resample, window, normalize, masks,

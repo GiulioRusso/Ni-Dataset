@@ -33,9 +33,9 @@ pip install nidataset            # add [yaml] for YAML pipeline / QC configs
 import nidataset as nid
 
 print(nid.qc.check_dataset("scans/").status)  # orientation, spacing, NaN, ... before anything else
-nid.resampling_dataset("scans/", "resampled/", desired_volume=(224, 224, 128), saving_mode="folder")
-nid.extract_slices_dataset("resampled/", "slices/", view="axial", saving_mode="view")
-nid.extract_annotations_dataset("labels/", "annotations/", view="axial", saving_mode="view")
+nid.resampling("scans/", "resampled/", desired_volume=(224, 224, 128), saving_mode="folder")
+nid.extract_slices("resampled/", "slices/", view="axial", saving_mode="view")
+nid.extract_annotations("labels/", "annotations/", view="axial", saving_mode="view")
 ```
 
 Or describe the whole chain in one config and run it from the shell — see [Pipelines](pipeline/index.md):
@@ -43,6 +43,17 @@ Or describe the whole chain in one config and run it from the shell — see [Pip
 ```bash
 nii run pipeline.yaml            # QC -> slices -> registration -> ... + run_manifest.json
 ```
+
+## 📁 File or folder, one function
+
+Operations such as `resampling` or `extract_slices` take a single NIfTI file or a folder of them: a folder
+is processed file by file, and a file that fails is logged and skipped.
+
+## 🧠 Bundled MNI152 template
+
+The brain-only MNI152 template and its mask ship with the package, so registration needs no download:
+`nidataset.templates.MNI152_BRAIN` / `MNI152_BRAIN_MASK` (see
+[Installation](installation.md#bundled-mni152-template)).
 
 ## 🆕 One command per task
 
@@ -83,7 +94,6 @@ nii bbox seg.nii.gz out/ --label 1
 Every command, with its figure, is in the [`nii` CLI reference](nii/cli.md). The figures show a synthetic head.
 
 Folder runs return exit code `1` when some files failed or were skipped, `2` on errors.
-Some behaviour changed since 0.9.1: read the [changelog](https://github.com/GiulioRusso/Ni-Dataset/blob/main/CHANGELOG.md) before rerunning old workflows.
 
 ## 🧭 Where to go next
 
@@ -107,5 +117,5 @@ Check [here](https://github.com/GiulioRusso/Python-tutorials/blob/main/NIfTI-Gui
 
 ## ⚖️ License
 
-MIT License
+MIT License. The bundled MNI152 template has its own [McGill licence](installation.md#bundled-mni152-template).
 

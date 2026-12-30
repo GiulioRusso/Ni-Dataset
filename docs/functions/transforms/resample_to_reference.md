@@ -14,10 +14,10 @@ resample_to_reference(
     nii_path: str,
     reference_path: str,
     output_path: str,
-    interpolation: str = 'linear',
+    interpolation: str = "linear",
     debug: bool = False,
     fill_value: Optional[float] = None
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -36,7 +36,7 @@ The output is saved as `<PREFIX>_resampled_to_ref.nii.gz`.
 
 | Name             | Type   | Default      | Description                                                                          |
 |------------------|--------|--------------|--------------------------------------------------------------------------------------|
-| `nii_path`       | `str`  | *required*   | Path to the input (moving) `.nii.gz` file.                                          |
+| `nii_path`       | `str`  | *required*   | Path to the input (moving) `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `reference_path` | `str`  | *required*   | Path to the reference `.nii.gz` file defining the target space.                     |
 | `output_path`    | `str`  | *required*   | Directory where the resampled volume will be saved.                                 |
 | `interpolation`  | `str`  | `"linear"`   | Interpolation method: `"linear"`, `"nearest"`, or `"bspline"`.                      |
@@ -46,6 +46,8 @@ The output is saved as `<PREFIX>_resampled_to_ref.nii.gz`.
 ## Returns
 
 `str` – Path to the saved resampled file.
+
+A folder input returns `list[str]`: the saved paths, one per processed file.
 
 ## Output File
 
@@ -61,6 +63,18 @@ The resampled volume is saved as:
 | `linear`    | Bilinear interpolation (default)         | General-purpose resampling                     |
 | `nearest`   | Nearest-neighbor interpolation           | Binary masks and label maps                    |
 | `bspline`   | B-spline interpolation                   | Smooth, high-quality resampling of intensities |
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import resample_to_reference
+
+resample_to_reference("scans/", "reference.nii.gz", "out/")
+```
+
+All files are resampled to the same reference grid.
 
 ## Exceptions
 

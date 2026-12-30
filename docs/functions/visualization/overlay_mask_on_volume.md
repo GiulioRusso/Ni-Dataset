@@ -14,10 +14,10 @@ overlay_mask_on_volume(
     nii_path: str,
     mask_path: str,
     output_path: str,
-    view: str = 'axial',
+    view: str = "axial",
     alpha: float = 0.4,
-    colormap: str = 'jet',
-    output_format: str = 'png',
+    colormap: str = "jet",
+    output_format: str = "png",
     debug: bool = False
 ) -> list[str]
 ```
@@ -34,13 +34,13 @@ This is useful for:
 
 Each slice is saved as an individual image file.
 
-View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.html) first.
+View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axis 0). A warning is logged for volumes not ordered left-right, posterior-anterior, inferior-superior (such as RAS or LAS): run [`reorient`](../../nii/reorient.md) first.
 
 ## Parameters
 
 | Name            | Type    | Default    | Description                                                                          |
 |-----------------|---------|------------|--------------------------------------------------------------------------------------|
-| `nii_path`      | `str`   | *required* | Path to the grayscale `.nii.gz` volume.                                             |
+| `nii_path`      | `str`   | *required* | Path to the grayscale `.nii.gz` volume. Or a folder, see [Folder input](#folder-input). |
 | `mask_path`     | `str`   | *required* | Path to the segmentation mask `.nii.gz` volume.                                     |
 | `output_path`   | `str`   | *required* | Directory where overlay images will be saved.                                       |
 | `view`          | `str`   | `"axial"`  | Anatomical view: `"axial"`, `"coronal"`, or `"sagittal"`.                           |
@@ -53,6 +53,8 @@ View names refer to array axes (axial = axis 2, coronal = axis 1, sagittal = axi
 
 `List[str]` – List of saved overlay image paths.
 
+A folder input returns a flat `list[str]` of all saved images.
+
 ## Output Files
 
 Each slice is saved as:
@@ -61,6 +63,18 @@ Each slice is saved as:
 ```
 
 **Example**: `brain_overlay_axial_042.png`
+
+## Folder input
+
+`nii_path` may be a folder; `mask_path` is then a folder too. Each scan's mask is the file in `mask_path` with the same name or `<PREFIX>_mask.nii.gz`; scans without one are skipped with a warning. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import overlay_mask_on_volume
+
+overlay_mask_on_volume("scans/", "masks/", "overlays/", view="axial")
+```
+
+Each case gets its own subfolder, `output_path/<PREFIX>/`.
 
 ## Exceptions
 

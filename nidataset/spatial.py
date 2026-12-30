@@ -11,15 +11,15 @@ These are the "quick shell op" counterparts exposed by the ``nii`` CLI.
 
 import logging
 import os
-from typing import Optional
+from typing import Optional, Union
 
 import nibabel as nib
 import numpy as np
 
 from ._helpers import (
     ensure_dir,
+    folder_input,
     load_volume,
-    run_nifti_dataset,
     save_volume,
     strip_nifti_ext,
     validate_nifti_path,
@@ -69,9 +69,10 @@ def _load_3d(nii_path: str) -> tuple[nib.Nifti1Image, np.ndarray]:
 # Rotation (90-degree multiples)
 
 
+@folder_input("Rotating volumes")
 def rotate_volume(
     nii_path: str, output_path: str, k: int = 1, axes: tuple[int, int] = (0, 1), debug: bool = False
-) -> str:
+) -> Union[str, list[str]]:
     """
     Rotate a NIfTI volume by ``k`` * 90 degrees in the plane spanned by ``axes``.
 
@@ -87,6 +88,10 @@ def rotate_volume(
     :param axes:        The two voxel axes (0/1/2) defining the rotation plane.
     :param debug:       If ``True``, logs the output path.
     :returns: Path to the saved rotated file.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -111,19 +116,11 @@ def rotate_volume(
     return out_file
 
 
-def rotate_volume_dataset(
-    nii_folder: str, output_path: str, k: int = 1, axes: tuple[int, int] = (0, 1), debug: bool = False
-) -> list[str]:
-    """Rotate every NIfTI in ``nii_folder`` by ``k`` * 90 degrees. See :func:`rotate_volume`."""
-    return run_nifti_dataset(
-        rotate_volume, nii_folder, output_path, desc="Rotating volumes", debug=debug, k=k, axes=axes
-    )
-
-
 # Flip
 
 
-def flip_volume(nii_path: str, output_path: str, axis: int = 0, debug: bool = False) -> str:
+@folder_input("Flipping volumes")
+def flip_volume(nii_path: str, output_path: str, axis: int = 0, debug: bool = False) -> Union[str, list[str]]:
     """
     Flip (mirror) a NIfTI volume along a voxel ``axis``, updating the affine so
     world space is preserved.
@@ -135,6 +132,10 @@ def flip_volume(nii_path: str, output_path: str, axis: int = 0, debug: bool = Fa
     :param axis:        Voxel axis to flip (0, 1, or 2).
     :param debug:       If ``True``, logs the output path.
     :returns: Path to the saved flipped file.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -157,11 +158,6 @@ def flip_volume(nii_path: str, output_path: str, axis: int = 0, debug: bool = Fa
     if debug:
         logger.info("Flipped volume saved at: '%s' (axis=%d)", out_file, axis)
     return out_file
-
-
-def flip_volume_dataset(nii_folder: str, output_path: str, axis: int = 0, debug: bool = False) -> list[str]:
-    """Flip every NIfTI in ``nii_folder`` along ``axis``. See :func:`flip_volume`."""
-    return run_nifti_dataset(flip_volume, nii_folder, output_path, desc="Flipping volumes", debug=debug, axis=axis)
 
 
 # Crop to an explicit box
@@ -211,9 +207,10 @@ def crop_volume(nii_path: str, output_path: str, bbox: tuple[int, int, int, int,
 # Crop to the minimal box enclosing the foreground
 
 
+@folder_input("Cropping to content")
 def crop_to_content(
     nii_path: str, output_path: str, threshold: Optional[float] = None, margin: int = 0, debug: bool = False
-) -> str:
+) -> Union[str, list[str]]:
     """
     Crop a NIfTI volume to the minimal box enclosing its foreground (the minimum
     enclosing rectangle), trimming empty borders. The affine is shifted so the
@@ -231,6 +228,10 @@ def crop_to_content(
     :returns: Path to the saved cropped file.
 
     :raises ValueError: If no voxel passes the foreground test (empty volume).
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -267,25 +268,11 @@ def crop_to_content(
     return out_file
 
 
-def crop_to_content_dataset(
-    nii_folder: str, output_path: str, threshold: Optional[float] = None, margin: int = 0, debug: bool = False
-) -> list[str]:
-    """Crop every NIfTI in ``nii_folder`` to its foreground box. See :func:`crop_to_content`."""
-    return run_nifti_dataset(
-        crop_to_content,
-        nii_folder,
-        output_path,
-        desc="Cropping to content",
-        debug=debug,
-        threshold=threshold,
-        margin=margin,
-    )
-
-
 # Reorient to a given axis order
 
 
-def reorient(nii_path: str, output_path: str, orientation: str = "RAS", debug: bool = False) -> str:
+@folder_input("Reorienting volumes")
+def reorient(nii_path: str, output_path: str, orientation: str = "RAS", debug: bool = False) -> Union[str, list[str]]:
     """
     Reorder and flip the voxel axes of a NIfTI volume so they follow ``orientation``.
 
@@ -303,6 +290,10 @@ def reorient(nii_path: str, output_path: str, orientation: str = "RAS", debug: b
     :returns: Path to the saved file.
 
     :raises ValueError: If ``orientation`` is invalid or the volume is not 3D.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -328,17 +319,3 @@ def reorient(nii_path: str, output_path: str, orientation: str = "RAS", debug: b
     if debug:
         logger.info("Reoriented volume saved at: '%s' (%s)", out_file, code)
     return out_file
-
-
-def reorient_dataset(nii_folder: str, output_path: str, orientation: str = "RAS", debug: bool = False) -> list[str]:
-    """
-    Reorient every NIfTI in ``nii_folder``. See :func:`reorient`.
-
-    Example
-    -------
-    >>> from nidataset.spatial import reorient_dataset
-    >>> reorient_dataset("scans/", "out/", orientation="RAS")
-    """
-    return run_nifti_dataset(
-        reorient, nii_folder, output_path, desc="Reorienting volumes", debug=debug, orientation=orientation
-    )

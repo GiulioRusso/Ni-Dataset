@@ -174,7 +174,7 @@ def test_reorient_preserves_marker_world_and_values(tmp_path, code):
 
 def test_reorient_dataset_and_bad_code(tmp_path):
     src = _save(tmp_path, _marker_volume())
-    assert len(nid.spatial.reorient_dataset(str(tmp_path), str(tmp_path / "o"))) == 1
+    assert len(nid.spatial.reorient(str(tmp_path), str(tmp_path / "o"))) == 1
     for bad in ("RLS", "RA", "XYZ"):
         with pytest.raises(ValueError, match="orientation"):
             nid.spatial.reorient(src, str(tmp_path / "b"), orientation=bad)

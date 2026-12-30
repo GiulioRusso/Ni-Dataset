@@ -11,33 +11,33 @@ from __future__ import annotations
 import os
 
 from .._helpers import ensure_dir, strip_nifti_ext
-from ..analysis import compute_volume_statistics_dataset
+from ..analysis import compute_volume_statistics
 from ..draw import draw_2D_annotations
 from ..preprocessing import (
-    mip_dataset,
-    register_annotation_dataset,
-    register_CTA_dataset,
-    register_mask_dataset,
-    resample_to_spacing_dataset,
-    resampling_dataset,
-    skull_CTA_dataset,
+    mip,
+    register_annotation,
+    register_CTA,
+    register_mask,
+    resample_to_spacing,
+    resampling,
+    skull_CTA,
 )
 from ..qc import QCConfig, check_dataset, check_volume, to_json
-from ..slices import extract_annotations_dataset, extract_slices_dataset
-from ..spatial import crop_to_content_dataset, reorient_dataset
+from ..slices import extract_annotations, extract_slices
+from ..spatial import crop_to_content, reorient
 from ..transforms import (
-    dicom_to_nifti_dataset,
-    intensity_normalization_dataset,
-    resample_to_reference_dataset,
-    rescale_intensity_dataset,
-    windowing_dataset,
+    dicom_to_nifti,
+    intensity_normalization,
+    resample_to_reference,
+    rescale_intensity,
+    windowing,
 )
 from ..volume import (
-    apply_mask_dataset,
-    crop_and_pad_dataset,
-    extract_bounding_boxes_dataset,
-    generate_brain_mask_dataset,
-    remap_labels_dataset,
+    apply_mask,
+    crop_and_pad,
+    extract_bounding_boxes,
+    generate_brain_mask,
+    remap_labels,
 )
 
 
@@ -60,37 +60,41 @@ def qc_dataset(dataset_path: str, output_path: str, config_path: str | None = No
 
 
 def from_dicom(dicom_folder: str, output_path: str) -> list[str]:
-    """Run :func:`nidataset.dicom_to_nifti_dataset`; the ``_folder`` name makes the runner resolve the path."""
-    return dicom_to_nifti_dataset(dicom_folder, output_path)
+    """Run :func:`nidataset.dicom_to_nifti` with ``all_series=True``; the ``_folder`` name makes the runner
+    resolve the path."""
+    return dicom_to_nifti(dicom_folder, output_path, all_series=True)
 
 
 OPS = {
-    "extract_slices": extract_slices_dataset,
-    "extract_annotations": extract_annotations_dataset,
+    "extract_slices": extract_slices,
+    "extract_annotations": extract_annotations,
     "draw_annotations": draw_2D_annotations,
-    "skull_strip": skull_CTA_dataset,
-    "register": register_CTA_dataset,
-    "register_mask": register_mask_dataset,
-    "register_annotation": register_annotation_dataset,
-    "mip": mip_dataset,
-    "resample": resampling_dataset,
+    "skull_strip": skull_CTA,
+    "register": register_CTA,
+    "register_mask": register_mask,
+    "register_annotation": register_annotation,
+    "mip": mip,
+    "resample": resampling,
     "qc_volume": qc_volume,
     "qc_dataset": qc_dataset,
     "from_dicom": from_dicom,
-    "reorient": reorient_dataset,
-    "window": windowing_dataset,
-    "normalize": intensity_normalization_dataset,
-    "rescale": rescale_intensity_dataset,
-    "crop_pad": crop_and_pad_dataset,
-    "crop_content": crop_to_content_dataset,
-    "resample_spacing": resample_to_spacing_dataset,
-    "resample_to_reference": resample_to_reference_dataset,
-    "brain_mask": generate_brain_mask_dataset,
-    "apply_mask": apply_mask_dataset,
-    "remap_labels": remap_labels_dataset,
-    "bounding_boxes": extract_bounding_boxes_dataset,
-    "stats": compute_volume_statistics_dataset,
+    "reorient": reorient,
+    "window": windowing,
+    "normalize": intensity_normalization,
+    "rescale": rescale_intensity,
+    "crop_pad": crop_and_pad,
+    "crop_content": crop_to_content,
+    "resample_spacing": resample_to_spacing,
+    "resample_to_reference": resample_to_reference,
+    "brain_mask": generate_brain_mask,
+    "apply_mask": apply_mask,
+    "remap_labels": remap_labels,
+    "bounding_boxes": extract_bounding_boxes,
+    "stats": compute_volume_statistics,
 }
 
 # External executables an op shells out to; checked before anything runs.
 REQUIRES = {"skull_strip": ("fslmaths", "bet")}
+
+# Ops writing many images per scan: the manifest records how many, not every path.
+COUNTED = ("extract_slices", "extract_annotations")

@@ -25,23 +25,18 @@ register_CTA(
     sigma_first: float = 2.0,
     sigma_second: float = 3.0,
     metric_sampling_percentage: float = 0.5,
-    initial_transform = None,
+    initial_transform=None,
     random_seed: Optional[int] = 42,
-    fill_value: Optional[float] = None
-) -> str
+    fill_value: Optional[float] = None,
+    saving_mode: str = "case"
+) -> Union[str, list[str]]
 ```
 
 ## Overview
 
 This function aligns a medical imaging volume to a reference template through an optimized registration pipeline that combines preprocessing, masking, and mutual information-based optimization. The process ensures robust alignment even with intensity variations and noise.
 
-<br><img src="../../images/register-CTA-1.png" width="100%"><br>
-<br><img src="../../images/register-CTA-2.png" width="100%"><br>
-<br><img src="../../images/register-CTA-3.png" width="100%"><br>
-
 <img src="../../images/MNI-space.jpeg" alt="https://dartbrains.org/content/Preprocessing.html" width=500px>
-
-
 
 **Registration pipeline**:
 1. **Preprocessing**: Sequential Gaussian filtering with intensity clipping
@@ -60,7 +55,7 @@ This is essential for:
 
 | Name                         | Type   | Default    | Description                                                                                          |
 |------------------------------|--------|------------|------------------------------------------------------------------------------------------------------|
-| `nii_path`                   | `str`  | *required* | Path to the input volume in `.nii.gz` or `.nii` format.                                                       |
+| `nii_path`                   | `str`  | *required* | Path to the input volume in `.nii.gz` or `.nii` format. Or a folder, see [Folder input](#folder-input). |
 | `mask_path`                  | `str`  | *required* | Path to the brain mask for the input volume.                                                        |
 | `template_path`              | `str`  | *required* | Path to the reference template volume.                                                              |
 | `template_mask_path`         | `str`  | *required* | Path to the template's brain mask.                                                                  |
@@ -68,19 +63,22 @@ This is essential for:
 | `cleanup`                    | `bool` | `False`    | If `True`, deletes intermediate Gaussian-filtered file after registration.                          |
 | `debug`                      | `bool` | `False`    | If `True`, prints detailed information about saved file paths.                                      |
 | `number_histogram_bins`      | `int`  | `128`      | Number of histogram bins for Mattes Mutual Information metric. Common values: 10, 50, 64, 128.     |
-| `learning_rate`              | `float` or `None`| `None` | Gradient Descent learning rate. `None` estimates it once from physical-shift scales (recommended). A number is used as given. Before 0.9.0 this value was silently ignored. |
+| `learning_rate`              | `float` or `None`| `None` | Gradient Descent learning rate. `None` estimates it once from physical-shift scales (recommended). A number is used as given. |
 | `number_iterations`          | `int`  | `2000`     | Maximum number of optimization iterations. Common values: 500-5000.                                 |
 | `initialization_strategy`    | `int`  | `1` (MOMENTS) | Strategy for initializing transformation: `MOMENTS` (center of mass) or `GEOMETRY` (center/orientation). |
 | `sigma_first`                | `float`| `2.0`      | Standard deviation for the first Gaussian smoothing filter.                                         |
 | `sigma_second`               | `float`| `3.0`      | Standard deviation for the second Gaussian smoothing filter.                                        |
 | `metric_sampling_percentage` | `float`| `0.5`      | Percentage of voxels to sample for metric evaluation (0.0-1.0). Default: 0.5 (50%).               |
 | `initial_transform`          | `None` | `None`     | Initial transformation object. If `None`, defaults to `sitk.Euler3DTransform()`.                   |
-| `random_seed`                | `int` or `None` | `42` | Positive seed for the random metric sampling: same inputs, same transform. `None` seeds from the wall clock (pre-0.9.0 behaviour). `0` is rejected (SimpleITK reads it as wall clock). |
+| `random_seed`                | `int` or `None` | `42` | Positive seed for the random metric sampling: same inputs, same transform. `None` seeds from the wall clock. `0` is rejected (SimpleITK reads it as wall clock). |
 | `fill_value` | `float` | `None` | Value for voxels outside the input image. `None` uses the input minimum (air stays air on CT). |
+| `saving_mode` | `str` | `"case"` | Folder input only. `"case"`: everything for a scan in `<PREFIX>/`. `"folder"`: images in `registered/`, transforms in `transforms/`. |
 
 ## Returns
 
 `str` – Path to the registered image. The transform is saved next to it.
+
+A folder input returns `list[str]`: the registered image paths.
 
 ## Output Files
 
@@ -166,6 +164,29 @@ Normalizes intensity range to [0, 100] for consistent metric calculation.
 - Balances speed and quality
 - Sufficient for most medical imaging applications
 
+## Folder input
+
+`nii_path` may be a folder; `mask_path` is then a folder holding `<PREFIX>_mask.nii.gz` for each scan (scans without one are skipped with a warning). A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import register_CTA
+from nidataset.templates import MNI152_BRAIN, MNI152_BRAIN_MASK
+
+register_CTA("scans/", "masks/", MNI152_BRAIN, MNI152_BRAIN_MASK, "out/",
+             saving_mode="case", cleanup=True)
+```
+
+```
+saving_mode="case"                       saving_mode="folder"
+out/                                     out/
+└── case_001/                            ├── registered/
+    ├── case_001_registered.nii.gz       │   └── case_001_registered.nii.gz
+    ├── case_001_transformation.tfm      └── transforms/
+    └── case_001_gaussian_filtered.nii.gz    └── case_001_transformation.tfm
+```
+
+`cleanup=True` deletes the Gaussian-filtered files. In `"folder"` mode they sit in `_temp_<PREFIX>/` working folders, kept unless `cleanup=True`.
+
 ## Exceptions
 
 | Exception            | Condition                                                          |
@@ -184,6 +205,23 @@ Normalizes intensity range to [0, 100] for consistent metric calculation.
 - **Parameter Tuning**: Registration quality can be improved by adjusting histogram bins, learning rate, iterations, and sampling percentage
 
 ## Examples
+
+### Bundled MNI152 template
+
+```python
+from nidataset import register_CTA
+from nidataset.templates import MNI152_BRAIN, MNI152_BRAIN_MASK
+
+register_CTA(
+    nii_path="scan.nii.gz",
+    mask_path="scan_mask.nii.gz",
+    template_path=MNI152_BRAIN,
+    template_mask_path=MNI152_BRAIN_MASK,
+    output_path="out/",
+)
+```
+
+The template is a brain-only T1w MRI, see [licence and citation](../../installation.md#bundled-mni152-template).
 
 ### Basic Usage
 Register a single volume to a template:

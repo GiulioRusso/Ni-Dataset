@@ -13,9 +13,9 @@ rotate_volume(
     nii_path: str,
     output_path: str,
     k: int = 1,
-    axes: tuple = (0, 1),
+    axes: tuple[int, int] = (0, 1),
     debug: bool = False
-) -> str
+) -> Union[str, list[str]]
 ```
 
 ## Overview
@@ -32,7 +32,7 @@ The output is saved as `<PREFIX>_rot<k>.nii.gz`.
 
 | Name          | Type    | Default    | Description                                                        |
 |---------------|---------|------------|--------------------------------------------------------------------|
-| `nii_path`    | `str`   | *required* | Path to the input `.nii.gz` file.                                 |
+| `nii_path`    | `str`   | *required* | Path to the input `.nii.gz` file. Or a folder, see [Folder input](#folder-input). |
 | `output_path` | `str`   | *required* | Directory where the rotated volume will be saved.                 |
 | `k`           | `int`   | `1`        | Number of 90-degree rotations (may be negative).                  |
 | `axes`        | `tuple` | `(0, 1)`   | The two distinct voxel axes (from `0`, `1`, `2`) defining the plane. |
@@ -42,6 +42,8 @@ The output is saved as `<PREFIX>_rot<k>.nii.gz`.
 
 `str` – Path to the saved rotated file.
 
+A folder input returns `list[str]`: the saved paths, one per processed file.
+
 ## Output File
 
 ```
@@ -49,6 +51,16 @@ The output is saved as `<PREFIX>_rot<k>.nii.gz`.
 ```
 
 **Example**: Input `scan.nii.gz` with `k=1` → Output `scan_rot1.nii.gz`
+
+## Folder input
+
+`nii_path` may be a folder: every NIfTI file in it is processed with the same options. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+
+```python
+from nidataset import rotate_volume
+
+rotate_volume("scans/", "out/", k=1, axes=(0, 1))
+```
 
 ## Exceptions
 

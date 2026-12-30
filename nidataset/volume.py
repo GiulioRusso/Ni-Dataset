@@ -1,7 +1,7 @@
 import csv
 import logging
 import os
-from typing import Optional
+from typing import Optional, Union
 
 import nibabel as nib
 import numpy as np
@@ -13,9 +13,10 @@ from tqdm import tqdm
 from ._helpers import (
     ensure_dir,
     find_mask,
+    folder_input,
     list_nifti_files,
     load_volume,
-    run_nifti_dataset,
+    run_folder,
     save_volume,
     strip_nifti_ext,
     validate_nifti_path,
@@ -206,7 +207,8 @@ def extract_bounding_boxes(
     volume_threshold: float = 1000.0,
     mask_value: int = 1,
     debug: bool = False,
-) -> str:
+    save_stats: bool = True,
+) -> Union[str, list[str]]:
     """
     Extracts 3D bounding boxes from a segmentation mask by identifying connected
     components, filtering out small regions, and generating a bounding-box
@@ -255,6 +257,13 @@ def extract_bounding_boxes(
     :raises ValueError:
         If the file is not a valid ``.nii.gz`` or is not a 3D NIfTI image.
 
+    ``mask_path`` may also be a folder: every mask in it is processed and the list of output paths is
+    returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+
+    :param save_stats:
+        Folder input only. If ``True`` (default), saves ``bounding_boxes_stats.csv`` with the number of
+        boxes per file and their total.
+
     Example
     -------
     >>> from nidataset.volume import extract_bounding_boxes
@@ -268,6 +277,28 @@ def extract_bounding_boxes(
     ...     debug=True
     ... )
     """
+    if os.path.isdir(mask_path):
+        stats: list = []
+
+        def one(path: str) -> str:
+            out = extract_bounding_boxes(path, output_path, voxel_size, volume_threshold, mask_value, debug)
+            if save_stats:
+                img = nib.load(path)
+                zooms = img.header.get_zooms()[:3] if voxel_size is None else voxel_size
+                count = len(_find_boxes(img.get_fdata(), zooms, volume_threshold, mask_value))
+                stats.append([os.path.basename(path), count])
+            return out
+
+        outputs = run_folder(mask_path, one, "Processing NIfTI mask files")
+        if save_stats:
+            stats_file = os.path.join(output_path, "bounding_boxes_stats.csv")
+            with open(stats_file, mode="w", newline="") as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(["FILENAME", "NUM_BOUNDING_BOXES"])
+                writer.writerows(stats)
+                writer.writerow(["TOTAL_BOUNDING_BOXES", sum(row[1] for row in stats)])
+            logger.info(f"Bounding box statistics saved in: '{stats_file}'")
+        return outputs
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -311,137 +342,10 @@ def extract_bounding_boxes(
     return bbox_filename
 
 
-def extract_bounding_boxes_dataset(
-    mask_folder: str,
-    output_path: str,
-    voxel_size: Optional[tuple] = None,
-    volume_threshold: float = 1000.0,
-    mask_value: int = 1,
-    save_stats: bool = True,
-    debug: bool = False,
-) -> list:
-    """
-    Extracts 3D bounding boxes from all segmentation masks in a dataset folder and
-    saves a NIfTI file for each case:
-
-        <PREFIX>_bounding_boxes.nii.gz
-
-    Optionally generates a CSV file reporting the number of bounding boxes per mask.
-
-    .. note::
-       - Only connected components larger than ``volume_threshold`` (mm³) are kept.
-       - Bounding boxes are extracted from voxels equal to ``mask_value``.
-       - Output directory is created if it does not exist.
-       - If ``save_stats`` is True, a CSV file named ``bounding_boxes_stats.csv`` is saved.
-       - Input masks must be 3D NIfTI images (``.nii.gz``).
-
-    :param mask_folder:
-        Path to the directory containing 3D segmentation masks (``.nii.gz`` files).
-
-    :param output_path:
-        Directory where bounding box NIfTI files (and statistics CSV, if enabled)
-        will be saved.
-
-    :param voxel_size:
-        Physical voxel size in millimeters as ``(x, y, z)`` used to compute
-        connected component volumes. If ``None`` (default), each file's own
-        header spacing is used.
-
-    :param volume_threshold:
-        Minimum component volume (in mm³) required for a bounding box to be included.
-
-    :param mask_value:
-        Integer value inside the mask that represents the target region.
-
-    :param save_stats:
-        If ``True``, saves a CSV summarizing the number of bounding boxes per file.
-
-    :param debug:
-        If ``True``, prints internal diagnostic information and summaries.
-
-    :returns:
-        List of output file paths for all generated bounding box NIfTI files.
-
-    :raises FileNotFoundError:
-        If ``mask_folder`` does not exist or contains no ``.nii.gz`` files.
-
-    Example
-    -------
-    >>> from nidataset.volume import extract_bounding_boxes_dataset
-    >>>
-    >>> extract_bounding_boxes_dataset(
-    ...     mask_folder="dataset/CTA_masks/",
-    ...     output_path="output/CTA_bounding_boxes/",
-    ...     voxel_size=(3.0, 3.0, 3.0),
-    ...     volume_threshold=1500.0,
-    ...     mask_value=1,
-    ...     save_stats=True,
-    ...     debug=True
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # get all NIfTI mask files in the dataset folder (sorted)
-    mask_files = list_nifti_files(mask_folder)
-
-    # create output directory if it does not exist
-    ensure_dir(output_path)
-
-    # initialize statistics tracking
-    stats = []
-    total_bounding_boxes = 0
-    output_files = []
-    stats_file = os.path.join(output_path, "bounding_boxes_stats.csv") if save_stats else None
-
-    # iterate over mask files with tqdm progress bar
-    for mask_file in tqdm(mask_files, desc="Processing NIfTI mask files", unit="file"):
-        # mask file path
-        mask_path = os.path.join(mask_folder, mask_file)
-
-        # extract bounding box count for statistics
-        try:
-            mask_img = nib.load(mask_path)
-            mask_data = mask_img.get_fdata()
-            zooms = mask_img.header.get_zooms()[:3] if voxel_size is None else voxel_size
-            num_bboxes = len(_find_boxes(mask_data, zooms, volume_threshold, mask_value))
-
-            total_bounding_boxes += num_bboxes
-            if save_stats:
-                stats.append([mask_file, num_bboxes])
-
-        except Exception as e:
-            tqdm.write(f"Error processing {mask_file} for statistical analysis: {e}")
-            continue  # skip this file if an error occurs
-
-        # call extract_bounding_boxes function (without modifications)
-        result_path = extract_bounding_boxes(
-            mask_path, output_path, voxel_size, volume_threshold, mask_value, debug=False
-        )
-        output_files.append(result_path)
-
-    # save statistics if enabled
-    if save_stats:
-        with open(stats_file, mode="w", newline="") as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(["FILENAME", "NUM_BOUNDING_BOXES"])
-            writer.writerows(stats)
-            writer.writerow(["TOTAL_BOUNDING_BOXES", total_bounding_boxes])
-
-        logger.info(f"Bounding box statistics saved in: '{stats_file}'")
-
-    # debug logging
-    logger.info(f"Input folder: '{mask_folder}' | Output path: '{output_path}'")
-    logger.debug(f"Total files processed: {len(mask_files)} | Total bounding boxes extracted: {total_bounding_boxes}")
-
-    return output_files
-
-
+@folder_input("Processing Brain CTA files")
 def generate_brain_mask(
     nii_path: str, output_path: str, threshold: Optional[tuple] = None, closing_radius: int = 3, debug: bool = False
-) -> str:
+) -> Union[str, list[str]]:
     """
     Generates a brain mask from a brain CTA scan in NIfTI format and saves the file as:
 
@@ -480,6 +384,10 @@ def generate_brain_mask(
     :raises ValueError:
         If the input file is not a 3D image, if the threshold tuple is invalid,
         or if thresholding leaves no foreground voxel.
+
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
 
     Example
     -------
@@ -567,85 +475,13 @@ def generate_brain_mask(
     return mask_filename
 
 
-def generate_brain_mask_dataset(
-    nii_folder: str, output_path: str, threshold: Optional[tuple] = None, closing_radius: int = 3, debug: bool = False
-) -> list:
-    """
-    Generates brain masks for all brain CTA scans inside a dataset folder and
-    saves each output as:
-
-        <PREFIX>_mask.nii.gz
-
-    .. note::
-       - All ``.nii.gz`` files in the folder are processed.
-       - Each scan is segmented using ``generate_brain_mask``.
-       - If ``threshold`` is None, Otsu's thresholding is used per-volume.
-       - Output directory is created if missing.
-       - Input scans must be 3D NIfTI images.
-
-    :param nii_folder:
-        Path to the directory containing CTA volumes in ``.nii.gz`` format.
-
-    :param output_path:
-        Directory where generated brain masks will be saved.
-
-    :param threshold:
-        Tuple ``(low, high)`` specifying the intensity bounds for segmentation.
-        If None, automatic Otsu thresholding is applied per scan.
-
-    :param closing_radius:
-        Radius used for morphological closing to refine segmentation.
-
-    :param debug:
-        If ``True``, prints summary information after processing the dataset.
-
-    :returns:
-        List of output file paths for all generated brain mask NIfTI files.
-
-    :raises FileNotFoundError:
-        If the folder does not exist or contains no ``.nii.gz`` files.
-
-    Example
-    -------
-    >>> from nidataset.volume import generate_brain_mask_dataset
-    >>>
-    >>> generate_brain_mask_dataset(
-    ...     nii_folder="dataset/CTA_raw/",
-    ...     output_path="output/CTA_brain_masks/",
-    ...     threshold=None,
-    ...     closing_radius=3,
-    ...     debug=True
-    ... )
-    """
-
-    if debug:
-        logging.basicConfig(level=logging.DEBUG)
-        logger.setLevel(logging.DEBUG)
-
-    # get all NIfTI files in the dataset folder (sorted)
-    nii_files = list_nifti_files(nii_folder)
-
-    # create output directory if it does not exist
-    ensure_dir(output_path)
-
-    # iterate over NIfTI files with tqdm progress bar
-    output_files = []
-    for nii_file in tqdm(nii_files, desc="Processing Brain CTA files", unit="file"):
-        # construct full file path
-        nii_path = os.path.join(nii_folder, nii_file)
-
-        # call generate_brain_mask function
-        result_path = generate_brain_mask(nii_path, output_path, threshold, closing_radius, debug=debug)
-        output_files.append(result_path)
-
-    # debug logging
-    logger.info(f"Input folder: '{nii_folder}' | Output path: '{output_path}'")
-    logger.debug(f"Total brain masks generated: {len(nii_files)}")
-
-    return output_files
-
-
-def crop_and_pad(nii_path: str, output_path: str, target_shape: tuple = (128, 128, 128), debug: bool = False) -> str:
+def crop_and_pad(
+    nii_path: str,
+    output_path: str,
+    target_shape: tuple = (128, 128, 128),
+    debug: bool = False,
+    save_stats: bool = False,
+) -> Union[str, list[str]]:
     """
     Finds the minimum bounding box around a CTA scan, crops the volume, pads it
     to a fixed target size, and preserves spatial orientation. Saves the result as:
@@ -681,6 +517,13 @@ def crop_and_pad(nii_path: str, output_path: str, target_shape: tuple = (128, 12
     :raises ValueError:
         If the file is not 3D or contains invalid dimensions.
 
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed and the list of output paths
+    is returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+
+    :param save_stats:
+        Folder input only. If ``True``, saves ``crop_pad_stats.csv`` with ``FILENAME``,
+        ``ORIGINAL_SHAPE`` and ``FINAL_SHAPE``.
+
     Example
     -------
     >>> from nidataset.volume import crop_and_pad
@@ -692,6 +535,24 @@ def crop_and_pad(nii_path: str, output_path: str, target_shape: tuple = (128, 12
     ...     debug=True
     ... )
     """
+    if os.path.isdir(nii_path):
+        stats: list = []
+
+        def one(path: str) -> str:
+            out = crop_and_pad(path, output_path, target_shape, debug)
+            if save_stats:
+                stats.append([os.path.basename(path), nib.load(path).shape, nib.load(out).shape])
+            return out
+
+        outputs = run_folder(nii_path, one, "Processing NIfTI files")
+        if save_stats:
+            stats_file = os.path.join(output_path, "crop_pad_stats.csv")
+            with open(stats_file, mode="w", newline="") as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(["FILENAME", "ORIGINAL_SHAPE", "FINAL_SHAPE"])
+                writer.writerows(stats)
+            logger.info(f"Crop and pad statistics saved in: '{stats_file}'")
+        return outputs
 
     if debug:
         logging.basicConfig(level=logging.DEBUG)
@@ -788,114 +649,6 @@ def crop_and_pad(nii_path: str, output_path: str, target_shape: tuple = (128, 12
     logger.info(f"Processed CTA Saved at: {processed_filename}")
 
     return processed_filename
-
-
-def crop_and_pad_dataset(
-    nii_folder: str, output_path: str, target_shape: tuple = (128, 128, 128), save_stats: bool = False
-) -> list:
-    """
-    Processes all CTA scans inside a dataset folder, applies ``crop_and_pad`` to each
-    volume, and saves every output as:
-
-        <PREFIX>_cropped_padded.nii.gz
-
-    .. note::
-       - All ``.nii.gz`` files inside the folder are processed.
-       - Each scan is cropped to its non-zero bounding box and padded/cropped to ``target_shape``.
-       - Output directory is created automatically if missing.
-       - Optionally saves a CSV file with original and final shapes.
-       - Input scans must be 3D NIfTI images.
-
-    :param nii_folder:
-        Path to the directory containing CTA volumes in ``.nii.gz`` format.
-
-    :param output_path:
-        Directory where the cropped and padded scans will be saved.
-
-    :param target_shape:
-        Desired output shape ``(X, Y, Z)`` applied uniformly to all scans.
-
-    :param save_stats:
-        If ``True``, saves a ``crop_pad_stats.csv`` file containing
-        ``FILENAME``, ``ORIGINAL_SHAPE``, and ``FINAL_SHAPE``.
-
-    :returns:
-        List of output file paths for all generated cropped and padded NIfTI files.
-
-    :raises FileNotFoundError:
-        If the folder does not exist or contains no ``.nii.gz`` files.
-
-    Example
-    -------
-    >>> from nidataset.volume import crop_and_pad_dataset
-    >>>
-    >>> crop_and_pad_dataset(
-    ...     nii_folder="dataset/CTA_raw/",
-    ...     output_path="output/CTA_cropped_padded/",
-    ...     target_shape=(128, 128, 128),
-    ...     save_stats=True
-    ... )
-    """
-
-    # get all NIfTI files in the dataset folder (sorted)
-    nii_files = list_nifti_files(nii_folder)
-
-    # create output directory if it does not exist
-    ensure_dir(output_path)
-
-    # initialize statistics tracking
-    stats = []
-    output_files = []
-    stats_file = os.path.join(output_path, "crop_pad_stats.csv") if save_stats else None
-
-    # iterate over nii.gz files with tqdm progress bar
-    for nii_file in tqdm(nii_files, desc="Processing NIfTI files", unit="file"):
-        # nii.gz file path
-        nii_path = os.path.join(nii_folder, nii_file)
-
-        # extract the filename prefix (case ID)
-        prefix = strip_nifti_ext(os.path.basename(nii_path))
-
-        # update tqdm description with the current file prefix
-        tqdm.write(f"Processing: {prefix}")
-
-        # get the original shape for statistics
-        try:
-            nii_img = nib.load(nii_path)
-            nii_data = nii_img.get_fdata()
-            original_shape = nii_data.shape
-        except Exception as e:
-            tqdm.write(f"Error processing {nii_file}: {e}")
-            continue  # skip this file if an error occurs
-
-        # call crop_and_pad function
-        result_path = crop_and_pad(nii_path, output_path, target_shape, debug=False)
-        output_files.append(result_path)
-
-        # get the final shape for statistics
-        processed_filename = os.path.join(output_path, f"{prefix}_cropped_padded.nii.gz")
-        try:
-            processed_img = nib.load(processed_filename)
-            processed_data = processed_img.get_fdata()
-            final_shape = processed_data.shape
-        except Exception as e:
-            tqdm.write(f"Error loading processed file {processed_filename}: {e}")
-            continue  # skip this file if an error occurs
-
-        # store statistics
-        if save_stats:
-            stats.append([nii_file, original_shape, final_shape])
-
-    # save statistics if enabled
-    if save_stats:
-        with open(stats_file, mode="w", newline="") as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(["FILENAME", "ORIGINAL_SHAPE", "FINAL_SHAPE"])
-            writer.writerows(stats)
-
-        logger.info(f"Crop and pad statistics saved in: '{stats_file}'")
-
-    return output_files
 
 
 def generate_heatmap_volume(
@@ -1104,7 +857,9 @@ def generate_heatmap_volume(
     return output_file
 
 
-def apply_mask(nii_path: str, mask_path: str, output_path: str, outside_value: float = 0.0, debug: bool = False) -> str:
+def apply_mask(
+    nii_path: str, mask_path: str, output_path: str, outside_value: float = 0.0, debug: bool = False
+) -> Union[str, list[str]]:
     """
     Keeps the voxels of a volume where the mask is positive and sets all the others
     to ``outside_value``. Saves:
@@ -1137,11 +892,30 @@ def apply_mask(nii_path: str, mask_path: str, output_path: str, outside_value: f
     :raises ValueError:
         If the volume is not 3D or the mask shape differs from the volume shape.
 
+    ``nii_path`` may also be a folder; ``mask_path`` is then a folder too. The mask of each scan is the
+    file with the same name or named ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a
+    warning. The list of output paths is returned. Files that fail are logged and skipped; if all fail,
+    the first error is raised.
+
     Example
     -------
     >>> from nidataset.volume import apply_mask
     >>> apply_mask("scan.nii.gz", "scan_mask.nii.gz", "out/", outside_value=-1000)
     """
+    if os.path.isdir(nii_path):
+        if not os.path.isdir(mask_path):
+            raise FileNotFoundError(f"Error: the folder '{mask_path}' does not exist.")
+        ensure_dir(output_path)
+
+        def one(path: str) -> Optional[str]:
+            mask = find_mask(mask_path, os.path.basename(path))
+            if mask is None:
+                logger.warning("No matching mask for '%s' in '%s', skipping.", os.path.basename(path), mask_path)
+                return None
+            return apply_mask(path, mask, output_path, outside_value, debug)
+
+        return run_folder(nii_path, one, "Applying masks")
+
     img, data = load_volume(nii_path)
     mask_img, mask = load_volume(mask_path)
     if data.ndim != 3:
@@ -1167,45 +941,10 @@ def apply_mask(nii_path: str, mask_path: str, output_path: str, outside_value: f
     return out_file
 
 
-def apply_mask_dataset(
-    nii_folder: str, mask_folder: str, output_path: str, outside_value: float = 0.0, debug: bool = False
-) -> list[str]:
-    """
-    Applies :func:`apply_mask` to every NIfTI file in ``nii_folder``. The mask of each
-    scan is the file in ``mask_folder`` with the same name or named
-    ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a warning.
-
-    :param nii_folder:    Folder with the input volumes.
-    :param mask_folder:   Folder with the masks.
-    :param output_path:   Output directory.
-    :param outside_value: Value written outside the mask.
-    :param debug:         If ``True``, logs details.
-
-    :returns: List of output file paths.
-
-    :raises FileNotFoundError: If a folder does not exist or ``nii_folder`` has no NIfTI files.
-
-    Example
-    -------
-    >>> from nidataset.volume import apply_mask_dataset
-    >>> apply_mask_dataset("scans/", "masks/", "out/")
-    """
-    if not os.path.isdir(mask_folder):
-        raise FileNotFoundError(f"Error: the folder '{mask_folder}' does not exist.")
-
-    def _apply(nii_path: str, out_dir: str, debug: bool = False) -> str:
-        name = os.path.basename(nii_path)
-        mask_path = find_mask(mask_folder, name)
-        if mask_path is None:
-            raise FileNotFoundError(f"no matching mask in '{mask_folder}', skipping.")
-        return apply_mask(nii_path, mask_path, out_dir, outside_value=outside_value, debug=debug)
-
-    return run_nifti_dataset(_apply, nii_folder, output_path, desc="Applying masks", debug=debug)
-
-
+@folder_input("Remapping labels")
 def remap_labels(
     nii_path: str, output_path: str, mapping: Optional[dict] = None, binarize: bool = False, debug: bool = False
-) -> str:
+) -> Union[str, list[str]]:
     """
     Changes the label values of a segmentation volume. Saves:
 
@@ -1240,6 +979,10 @@ def remap_labels(
         If neither ``mapping`` nor ``binarize`` is given, the volume is not 3D, or the
         volume or ``mapping`` contain non-integer values.
 
+    ``nii_path`` may also be a folder: every NIfTI file in it is processed with the same options and
+    the list of output paths is returned. Files that fail are logged and skipped; if all fail, the first
+    error is raised.
+
     Example
     -------
     >>> from nidataset.volume import remap_labels
@@ -1271,31 +1014,3 @@ def remap_labels(
     if debug:
         logger.info("Remapped volume saved at: '%s'", out_file)
     return out_file
-
-
-def remap_labels_dataset(
-    nii_folder: str, output_path: str, mapping: Optional[dict] = None, binarize: bool = False, debug: bool = False
-) -> list[str]:
-    """
-    Applies :func:`remap_labels` to every NIfTI file in ``nii_folder``.
-
-    :returns: List of output file paths.
-
-    :raises ValueError: If neither ``mapping`` nor ``binarize`` is given.
-
-    Example
-    -------
-    >>> from nidataset.volume import remap_labels_dataset
-    >>> remap_labels_dataset("segs/", "out/", mapping={2: 1})
-    """
-    if not mapping and not binarize:
-        raise ValueError("Error: provide a mapping, binarize=True, or both.")
-    return run_nifti_dataset(
-        remap_labels,
-        nii_folder,
-        output_path,
-        desc="Remapping labels",
-        debug=debug,
-        mapping=mapping,
-        binarize=binarize,
-    )

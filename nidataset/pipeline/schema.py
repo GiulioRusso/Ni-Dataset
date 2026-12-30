@@ -10,11 +10,12 @@ A pipeline file (``.yaml`` / ``.yml`` with PyYAML, or ``.json``) looks like::
     steps:                        # executed in order
       - op: extract_slices        # see nidataset.pipeline.OPS
         views: [axial, coronal]   # optional: run once per view
-        nii_folder: "{images}"    # every other key is a kwarg of the op
+        nii_path: "{images}"      # every other key is a kwarg of the op
         saving_mode: view
 
 String kwargs may use ``{<dataset key>}``, ``{output}`` and ``{view}`` placeholders
-(``{{`` / ``}}`` for literal braces). Mappings and strings inside lists are passed
+(``{{`` / ``}}`` for literal braces). ``{mni152_brain}`` and ``{mni152_brain_mask}``
+are the bundled template files, unless ``dataset`` defines the same key. Mappings and strings inside lists are passed
 through untouched.
 Each step writes to ``{output}/<name>`` (``name`` defaults to ``op``) unless it
 sets ``output_path`` itself.

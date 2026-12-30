@@ -26,7 +26,7 @@ paths they wrote, or JSON.
 |-----------|---------|
 | `0` | Success. |
 | `1` | A folder run finished, but some files failed or were skipped. A warning names them. |
-| `2` | Usage or runtime error. Some folder operations stop at the first bad file and return `2`. |
+| `2` | Usage or runtime error, or every file of a folder failed. |
 
 The figures show a synthetic head, not patient data.
 
@@ -498,12 +498,13 @@ Rigidly register CTA to a template. Writes `<PREFIX>_registered.nii.gz` and `<PR
 | Option | Meaning |
 |--------|---------|
 | `--mask PATH` | Required. Brain mask file, or folder of `<PREFIX>_mask.nii.gz` |
-| `--template FILE` | Required |
-| `--template-mask FILE` | Required |
+| `--template FILE` | Default: the [bundled MNI152 brain](../installation.md#bundled-mni152-template) |
+| `--template-mask FILE` | Default: its mask. Give both template options or neither (one alone exits `2`) |
 | `--iterations INT` | Optimizer iterations (default 2000) |
 | `--fill FLOAT` | Value outside the input (default: the input minimum) |
 
 ```bash
+nii register cta.nii.gz reg/ --mask case_mask.nii.gz          # bundled MNI152
 nii register cta.nii.gz reg/ --mask case_mask.nii.gz --template t.nii.gz --template-mask tm.nii.gz
 ```
 
