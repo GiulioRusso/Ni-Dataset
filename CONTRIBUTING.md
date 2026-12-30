@@ -8,5 +8,6 @@
 6. **Changelog**: add a line under `Unreleased` in `CHANGELOG.md`.
 7. **PRs**: CI must be green on all Python/OS cells.
 8. **Release**: bump `nidataset/_version.py`, date the `CHANGELOG.md` entry, update `CITATION.cff` `version`.
-9. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`; `release.yml` builds and publishes to PyPI (Trusted Publishing).
-10. Check the release on https://pypi.org/project/nidataset/.
+9. Commit and push to `main`, then build and upload: `rm -rf dist build && python -m build && python -m twine check dist/* && python -m twine upload dist/*`.
+10. Tag the released version: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+11. Check the release on https://pypi.org/project/nidataset/.

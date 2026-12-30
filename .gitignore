@@ -89,6 +89,10 @@ demo/
 examples/ct_pipeline/data/
 examples/ct_pipeline/output/
 
+# ── Local notes and commands (not part of the project) ─────────────────────────
+/release.sh
+/CLAUDE.md
+
 # ── Secrets / credentials ──────────────────────────────────────────────────────
 .env
 *.pem
