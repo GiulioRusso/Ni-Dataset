@@ -42,7 +42,7 @@ This is useful for:
 | `copy_files` | `bool`                  | `False`             | If `True`, copies files into `train/`, `val/`, `test/` subdirectories.                |
 | `debug`      | `bool`                  | `False`             | If `True`, logs split counts.                                                         |
 | `patient_regex` | `str` | `None` | Regex searched in each filename; the first group is the patient id. A patient stays in one subset and `ratios` apply to patients. |
-| `mask_folder` | `str` | `None` | With `copy_files=True`, copies each scan's mask (same name or `<PREFIX>_mask.nii.gz`) into `<subset>/masks/`. |
+| `mask_folder` | `str` | `None` | With `copy_files=True`, copies each scan's mask (same name or `<PREFIX>_mask.nii.gz`, also in `<PREFIX>/`) into `<subset>/masks/`. |
 
 ## Returns
 

@@ -725,7 +725,7 @@ def skull_CTA():
         raise RuntimeError("SKIP: FSL (bet, fslmaths) not on PATH")
     a = scan()
     b = Vol(nid.skull_CTA(a.path, work("skull"), cleanup=True))
-    mask = Vol(work("skull", "scan_skulled_mask.nii.gz"))
+    mask = Vol(work("skull", "scan_mask.nii.gz"))
     truth = Vol(work("brain_mask.nii.gz")).data > 0
     pred = mask.data > 0
     dice = 2 * (truth & pred).sum() / (truth.sum() + pred.sum())
@@ -738,7 +738,7 @@ def skull_CTA():
     overlay(f.axes[1], mask.data[:, :, k].T, g, GREEN)
     show(f.axes[2], b, index=k, window=(0, 120))
     f.label(0, "Input", a.facts("skull and scalp included"))
-    f.label(1, "Brain mask (FSL BET)", "scan_skulled_mask.nii.gz\nDice with the true brain: " + f"{dice:.2f}")
+    f.label(1, "Brain mask (FSL BET)", "scan_mask.nii.gz\nDice with the true brain: " + f"{dice:.2f}")
     f.label(2, "Output", "scan_skulled_clipped.nii.gz\n" + b.range())
     f.save("skull_CTA")
 

@@ -37,7 +37,7 @@ A folder input returns `list[str]`: the saved paths, one per processed file.
 
 ## Folder input
 
-`nii_path` may be a folder; `mask_path` is then a folder too. Each scan's mask is the file in `mask_path` with the same name or `<PREFIX>_mask.nii.gz`; scans without one are skipped with a warning. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+`nii_path` may be a folder; `mask_path` is then a folder too. Each scan's mask is the file in `mask_path` with the same name or `<PREFIX>_mask.nii.gz` (also in a `<PREFIX>/` subfolder); scans without one are skipped with a warning. A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
 
 ```python
 from nidataset import apply_mask

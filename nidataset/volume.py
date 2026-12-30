@@ -893,7 +893,8 @@ def apply_mask(
         If the volume is not 3D or the mask shape differs from the volume shape.
 
     ``nii_path`` may also be a folder; ``mask_path`` is then a folder too. The mask of each scan is the
-    file with the same name or named ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a
+    file with the same name or named ``<PREFIX>_mask.nii.gz`` (also in ``<PREFIX>/``);
+    scans without a mask are skipped with a
     warning. The list of output paths is returned. Files that fail are logged and skipped; if all fail,
     the first error is raised.
 

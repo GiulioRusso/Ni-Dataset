@@ -74,11 +74,11 @@ The function generates multiple files during processing:
 
 | File                                  | Description                                       |
 |---------------------------------------|---------------------------------------------------|
-| `<PREFIX>_skulled_mask.nii.gz`        | Binary brain mask from BET                        |
+| `<PREFIX>_mask.nii.gz`        | Binary brain mask from BET                        |
 | `<PREFIX>_skulled_clipped.nii.gz`     | Final skull-stripped and intensity-clipped volume |
 
 **Example**: Input `scan_042.nii.gz` produces:
-- `scan_042_skulled_mask.nii.gz`
+- `scan_042_mask.nii.gz`
 - `scan_042_skulled_clipped.nii.gz`
 
 ## Processing Pipeline Details
@@ -192,7 +192,16 @@ skull_CTA("scans/", "out/", f_value=0.1, saving_mode="folder", cleanup=True)
 saving_mode="folder"
 out/
 ├── skulled/   <PREFIX>_skulled_clipped.nii.gz
-└── masks/     <PREFIX>_skulled_mask.nii.gz
+└── masks/     <PREFIX>_mask.nii.gz
+```
+
+In `"case"` mode (default) each scan gets `out/<PREFIX>/` with `<PREFIX>_mask.nii.gz` and `<PREFIX>_skulled_clipped.nii.gz`.
+
+Pass the masks straight to [`register_CTA`](register_CTA.md): `out/` in `"case"` mode, `out/masks/` in `"folder"` mode.
+
+```bash
+nii skull-strip scans/ skull/
+nii register scans/ reg/ --mask skull/
 ```
 
 In `"folder"` mode the `_temp_<PREFIX>/` working folders are kept unless `cleanup=True`.
@@ -231,7 +240,7 @@ skull_CTA(
     clip_value=(0, 200)
 )
 # Output: processed/patient_001/patient_001_skulled_clipped.nii.gz
-#         processed/patient_001/patient_001_skulled_mask.nii.gz
+#         processed/patient_001/patient_001_mask.nii.gz
 ```
 
 ![Skull stripping: input, brain mask, output](../../images/ops/skull_CTA.png)
@@ -257,7 +266,7 @@ skull_CTA(
     debug=True
 )
 # Prints: Skull-stripped image saved at: 'data/processed/scan_skulled_clipped.nii.gz'
-#         Skull mask saved at: 'data/processed/scan_skulled_mask.nii.gz'
+#         Skull mask saved at: 'data/processed/scan_mask.nii.gz'
 ```
 
 ### Aggressive Skull Removal
@@ -386,7 +395,7 @@ for f_val in test_f_values:
     )
     
     # Analyze brain coverage
-    mask = nib.load(f"{output_dir}/sample_skulled_mask.nii.gz")
+    mask = nib.load(f"{output_dir}/sample_mask.nii.gz")
     mask_data = mask.get_fdata()
     
     coverage = np.sum(mask_data > 0) / np.prod(mask_data.shape) * 100
@@ -421,7 +430,7 @@ skull_CTA(
 
 # Load results
 original = nib.load("qa/original.nii.gz")
-mask = nib.load("qa/processed/original_skulled_mask.nii.gz")
+mask = nib.load("qa/processed/original_mask.nii.gz")
 stripped = nib.load("qa/processed/original_skulled_clipped.nii.gz")
 
 orig_data = original.get_fdata()
@@ -476,7 +485,7 @@ skull_CTA(
 
 # Load original and mask
 original = nib.load("visualization/scan.nii.gz")
-mask = nib.load("visualization/processed/scan_skulled_mask.nii.gz")
+mask = nib.load("visualization/processed/scan_mask.nii.gz")
 
 orig_data = original.get_fdata()
 mask_data = mask.get_fdata()
@@ -637,7 +646,7 @@ skull_CTA(
 )
 
 # 3. Verify results
-mask = nib.load("data/skull_stripped/angiography_skulled_mask.nii.gz")
+mask = nib.load("data/skull_stripped/angiography_mask.nii.gz")
 stripped = nib.load("data/skull_stripped/angiography_skulled_clipped.nii.gz")
 
 mask_data = mask.get_fdata()

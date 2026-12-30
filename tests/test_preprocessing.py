@@ -1,6 +1,7 @@
 """Tests for nidataset.preprocessing on synthetic volumes (FSL-dependent ones marked ``fsl``)."""
 
 import os
+import shutil
 
 import nibabel as nib
 import numpy as np
@@ -128,7 +129,46 @@ def test_skull_cta_runs_with_fsl(ct_dataset, tmp_path):
     assert len(paths) == 2
     stripped = nib.load(paths[0]).get_fdata()
     assert stripped.min() >= 0 and stripped.max() <= 200  # clip_value default
-    assert sorted(os.listdir(out_dir / "masks")) == ["case01_skulled_mask.nii.gz", "case02_skulled_mask.nii.gz"]
+    assert sorted(os.listdir(out_dir / "masks")) == ["case01_mask.nii.gz", "case02_mask.nii.gz"]
+
+
+@pytest.mark.parametrize("layout", ["nested", "beside_scans"])
+def test_register_cta_folder_finds_masks(ct_dataset, tmp_path, layout):
+    if layout == "nested":  # skull_CTA "case" layout
+        masks = str(tmp_path / "skull")
+        for case in ("case01", "case02"):
+            os.makedirs(os.path.join(masks, case))
+            shutil.copy(os.path.join(ct_dataset["masks"], f"{case}_mask.nii.gz"), os.path.join(masks, case))
+    else:  # the scan's own name must never be taken as its mask
+        masks = ct_dataset["images"]
+        for name in os.listdir(ct_dataset["masks"]):
+            shutil.copy(os.path.join(ct_dataset["masks"], name), masks)
+    paths = nid.register_CTA(
+        ct_dataset["images"],
+        masks,
+        ct_dataset["template"],
+        ct_dataset["template_mask"],
+        str(tmp_path / "o"),
+        **FAST_REG,
+    )
+    assert [os.path.basename(p) for p in paths] == ["case01_registered.nii.gz", "case02_registered.nii.gz"]
+
+
+@pytest.mark.fsl
+@pytest.mark.parametrize("saving_mode", ["case", "folder"])
+def test_skull_cta_masks_feed_register_cta(ct_dataset, tmp_path, saving_mode):
+    skull = tmp_path / "skull"
+    nid.skull_CTA(ct_dataset["images"], str(skull), saving_mode=saving_mode)
+    assert not list(skull.rglob("*_skulled_mask*"))  # BET's own name never reaches the output
+    paths = nid.register_CTA(
+        ct_dataset["images"],
+        str(skull / "masks" if saving_mode == "folder" else skull),
+        ct_dataset["template"],
+        ct_dataset["template_mask"],
+        str(tmp_path / "reg"),
+        **FAST_REG,
+    )
+    assert len(paths) == 2
 
 
 def test_save_nifti_helper_roundtrip(tmp_path):

@@ -51,7 +51,7 @@ Intensity statistics. A file prints JSON. A folder writes `volume_statistics.csv
 | Option | Meaning |
 |--------|---------|
 | `OUTPUT_DIR` | Folder `PATH` only |
-| `--mask PATH` | Mask file, or folder of masks (same name or `<PREFIX>_mask.nii.gz`) |
+| `--mask PATH` | Mask file, or folder of masks (same name or `<PREFIX>_mask.nii.gz`, also in `<PREFIX>/`) |
 
 ```bash
 nii stats scan.nii.gz --mask brain_mask.nii.gz
@@ -338,7 +338,7 @@ Keep voxels where the mask is above 0. Output `_masked`.
 
 | Option | Meaning |
 |--------|---------|
-| `--mask PATH` | Required. File, or folder of masks (same name or `<PREFIX>_mask.nii.gz`) |
+| `--mask PATH` | Required. File, or folder of masks (same name or `<PREFIX>_mask.nii.gz`, also in `<PREFIX>/`) |
 | `--outside FLOAT` | Value outside the mask (default 0; -1000 is air in CT) |
 
 ```bash
@@ -442,7 +442,7 @@ PNG slices with the mask colored on top.
 
 | Option | Meaning |
 |--------|---------|
-| `--mask PATH` | Required. File, or folder of masks (same name or `<PREFIX>_mask.nii.gz`) |
+| `--mask PATH` | Required. File, or folder of masks (same name or `<PREFIX>_mask.nii.gz`, also in `<PREFIX>/`) |
 | `--view {axial,coronal,sagittal}` | Slicing direction (default `axial`) |
 | `--alpha FLOAT` | Mask opacity (default 0.4) |
 
@@ -477,7 +477,7 @@ nii preview scan.nii.gz out/
 
 ### `nii skull-strip`
 
-Remove the skull with FSL BET. Needs `bet` and `fslmaths` on `PATH`. Outputs `_skulled_clipped` and `_skulled_mask`.
+Remove the skull with FSL BET. Needs `bet` and `fslmaths` on `PATH`. Writes `<PREFIX>_skulled_clipped.nii.gz` and the brain mask `<PREFIX>_mask.nii.gz` (on a folder, in one `<PREFIX>/` subfolder per scan).
 
 | Option | Meaning |
 |--------|---------|
@@ -486,6 +486,10 @@ Remove the skull with FSL BET. Needs `bet` and `fslmaths` on `PATH`. Outputs `_s
 
 ```bash
 nii skull-strip scan.nii.gz out/
+
+# a folder, then register it with those masks
+nii skull-strip scans/ skull/
+nii register scans/ reg/ --mask skull/
 ```
 
 ![nii skull-strip: input, BET brain mask and the stripped result](../images/ops/skull_CTA.png)
@@ -497,7 +501,7 @@ Rigidly register CTA to a template. Writes `<PREFIX>_registered.nii.gz` and `<PR
 
 | Option | Meaning |
 |--------|---------|
-| `--mask PATH` | Required. Brain mask file, or folder of `<PREFIX>_mask.nii.gz` |
+| `--mask PATH` | Required. Brain mask file, or folder of `<PREFIX>_mask.nii.gz` (also in `<PREFIX>/`, as `skull-strip` writes them) |
 | `--template FILE` | Default: the [bundled MNI152 brain](../installation.md#bundled-mni152-template) |
 | `--template-mask FILE` | Default: its mask. Give both template options or neither (one alone exits `2`) |
 | `--iterations INT` | Optimizer iterations (default 2000) |

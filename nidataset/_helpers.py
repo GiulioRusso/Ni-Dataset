@@ -231,9 +231,16 @@ def warn_if_affine_differs(affine_a: np.ndarray, affine_b: np.ndarray, name_a: s
         logger.warning("'%s' and '%s' have different affines; voxels are compared by index only.", name_a, name_b)
 
 
-def find_mask(mask_folder: str, nii_file: str) -> Optional[str]:
-    """Mask of *nii_file*: same filename, else ``<PREFIX>_mask.nii.gz``."""
-    for name in (nii_file, f"{strip_nifti_ext(nii_file)}_mask.nii.gz"):
+def find_mask(mask_folder: str, nii_file: str, same_name: bool = True) -> Optional[str]:
+    """
+    Mask of *nii_file*: same filename, else ``<PREFIX>_mask.nii.gz``, else ``<PREFIX>/<PREFIX>_mask.nii.gz``.
+
+    ``same_name=False`` skips the first one, for callers where it could be the scan itself.
+    """
+    prefix = strip_nifti_ext(nii_file)
+    mask_name = f"{prefix}_mask.nii.gz"
+    names = ([nii_file] if same_name else []) + [mask_name, os.path.join(prefix, mask_name)]
+    for name in names:
         path = os.path.join(mask_folder, name)
         if os.path.isfile(path):
             return path

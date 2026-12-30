@@ -88,7 +88,8 @@ def overlay_mask_on_volume(
     :returns: List of saved overlay image paths.
 
     ``nii_path`` may also be a folder; ``mask_path`` is then a folder too (same filename as the scan, or
-    ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a warning). Each case's images go in
+    ``<PREFIX>_mask.nii.gz``, also in ``<PREFIX>/``;
+    scans without a mask are skipped with a warning). Each case's images go in
     ``output_path/<PREFIX>/`` and the flat list of all written paths is returned. Files that fail are
     logged and skipped; if all fail, the first error is raised.
 

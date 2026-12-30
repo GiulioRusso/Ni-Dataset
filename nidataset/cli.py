@@ -320,7 +320,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("register", help="Rigidly register CTA to a template.")
     add_io(sp)
-    sp.add_argument("--mask", required=True, help="Brain mask file, or folder of <PREFIX>_mask.nii.gz.")
+    sp.add_argument(
+        "--mask", required=True, help="Brain mask file, or folder of <PREFIX>_mask.nii.gz (or <PREFIX>/ subfolders)."
+    )
     sp.add_argument("--template", help="Template NIfTI (default: bundled MNI152 brain).")
     sp.add_argument("--template-mask", help="Template mask NIfTI; give it together with --template.")
     sp.add_argument("--iterations", type=int, default=2000, help="Optimizer iterations (default 2000).")

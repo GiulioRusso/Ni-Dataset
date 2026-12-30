@@ -166,14 +166,21 @@ Normalizes intensity range to [0, 100] for consistent metric calculation.
 
 ## Folder input
 
-`nii_path` may be a folder; `mask_path` is then a folder holding `<PREFIX>_mask.nii.gz` for each scan (scans without one are skipped with a warning). A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
+`nii_path` may be a folder; `mask_path` is then a folder holding `<PREFIX>_mask.nii.gz` (directly or in a `<PREFIX>/` subfolder) for each scan (scans without one are skipped with a warning). A file that fails is logged and skipped; if every file fails, the first error is raised. A folder with no NIfTI files raises `FileNotFoundError`.
 
 ```python
-from nidataset import register_CTA
+from nidataset import register_CTA, skull_CTA
 from nidataset.templates import MNI152_BRAIN, MNI152_BRAIN_MASK
 
 register_CTA("scans/", "masks/", MNI152_BRAIN, MNI152_BRAIN_MASK, "out/",
              saving_mode="case", cleanup=True)
+```
+
+The masks written by [`skull_CTA`](skull_CTA.md) on a folder can be passed as they are, in either of its layouts:
+
+```python
+skull_CTA("scans/", "skull/")
+register_CTA("scans/", "skull/", MNI152_BRAIN, MNI152_BRAIN_MASK, "out/")  # saving_mode="folder": pass "skull/masks/"
 ```
 
 ```

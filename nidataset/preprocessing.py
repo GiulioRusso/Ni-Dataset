@@ -14,6 +14,7 @@ from tqdm import tqdm
 
 from ._helpers import (
     ensure_dir,
+    find_mask,
     folder_input,
     load_volume,
     run_folder,
@@ -91,6 +92,8 @@ def skull_CTA(
     :raises RuntimeError:
         If any FSL command fails.
 
+    Writes ``<PREFIX>_skulled_clipped.nii.gz`` and the brain mask ``<PREFIX>_mask.nii.gz``.
+
     ``nii_path`` may also be a folder: every NIfTI file in it is processed and the list of clipped
     image paths is returned. Files that fail are logged and skipped; if all fail, the first error is raised.
 
@@ -134,7 +137,7 @@ def skull_CTA(
             skull_CTA(path, temp_dir, f_value, clip_value, False, debug)
             clipped = os.path.join(skulled_dir, f"{prefix}_skulled_clipped.nii.gz")
             os.rename(os.path.join(temp_dir, f"{prefix}_skulled_clipped.nii.gz"), clipped)
-            mask_name = f"{prefix}_skulled_mask.nii.gz"
+            mask_name = f"{prefix}_mask.nii.gz"
             os.rename(os.path.join(temp_dir, mask_name), os.path.join(masks_dir, mask_name))
             if cleanup:
                 shutil.rmtree(temp_dir)
@@ -166,7 +169,7 @@ def skull_CTA(
         brain_img = os.path.join(temp_dir, f"{base_name}_brain.nii.gz")
 
         # final output paths (in original output_path)
-        final_mask_img = os.path.join(output_path, f"{base_name}_skulled_mask.nii.gz")
+        final_mask_img = os.path.join(output_path, f"{base_name}_mask.nii.gz")
         final_clipped_img = os.path.join(output_path, f"{base_name}_skulled_clipped.nii.gz")
 
         logger.debug("  - Using temporary directory: %s", temp_dir)
@@ -219,8 +222,8 @@ def skull_CTA(
 
         logger.info("Step 5: Final brain image clipped to range %s.", clip_value)
 
-        # copy mask to final output location
-        shutil.copy2(mask_img, final_mask_img)
+        # move (not copy) the mask, so BET's *_skulled_mask name is not kept among the intermediates
+        shutil.move(mask_img, final_mask_img)
 
         logger.info("Skull-stripped image saved at: '%s'", final_clipped_img)
         logger.info("Skull mask saved at: '%s'", final_mask_img)
@@ -741,8 +744,9 @@ def register_CTA(
         If the input file is not a valid ``.nii.gz`` or has invalid dimensions.
 
     ``nii_path`` may also be a folder; ``mask_path`` is then a folder holding ``<PREFIX>_mask.nii.gz``
-    for each scan (scans without one are skipped with a warning). The list of registered image paths is
-    returned. Files that fail are logged and skipped; if all fail, the first error is raised.
+    (also in a ``<PREFIX>/`` subfolder, as ``skull_CTA`` writes it) for each scan (scans without one are
+    skipped with a warning). The list of registered image paths is returned. Files that fail are logged
+    and skipped; if all fail, the first error is raised.
 
     :param saving_mode:
         Folder input only.
@@ -792,9 +796,9 @@ def register_CTA(
 
         def one(path: str) -> Optional[str]:
             prefix = strip_nifti_ext(os.path.basename(path))
-            mask = os.path.join(mask_path, f"{prefix}_mask.nii.gz")
-            if not os.path.isfile(mask):
-                logger.warning("Mask not found at '%s', skipping...", mask)
+            mask = find_mask(mask_path, os.path.basename(path), same_name=False)
+            if mask is None:
+                logger.warning("No mask found for %s in '%s', skipping...", os.path.basename(path), mask_path)
                 return None
             # "folder" mode registers into a temporary folder, then sorts the outputs
             work_dir = os.path.join(output_path, prefix if saving_mode == "case" else f"_temp_{prefix}")

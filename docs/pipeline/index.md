@@ -77,7 +77,7 @@ output/run_manifest.json
 
 Starting from raw NIfTI scans? Drop `from_dicom`, add `scans: scans` under `dataset`,
 and set `nii_path: "{scans}"` in `reorient`. The threshold brain mask is simple:
-check the masks, or use `skull_strip` (FSL) for CTA.
+check the masks, or use `skull_strip` (FSL) for CTA and point `mask_path` at its output folder.
 
 | Reorient | Resample |
 |---|---|

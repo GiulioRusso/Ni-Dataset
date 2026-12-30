@@ -6,7 +6,7 @@ import nibabel as nib
 import numpy as np
 import pytest
 
-from nidataset._helpers import list_nifti_files, load_volume, save_volume, warn_if_not_xyz
+from nidataset._helpers import find_mask, list_nifti_files, load_volume, save_volume, warn_if_not_xyz
 
 
 @pytest.mark.parametrize("dtype", [np.uint8, np.int16, np.int64, np.float32, bool])
@@ -32,3 +32,13 @@ def test_warn_if_not_xyz(caplog, diag, warns):
     with caplog.at_level(logging.WARNING, logger="nidataset"):
         warn_if_not_xyz(affine, "x.nii.gz")
     assert bool(caplog.records) is warns
+
+
+def test_find_mask_priority(tmp_path):
+    (tmp_path / "c").mkdir()
+    # lowest priority first: each new file takes over from the previous one
+    for rel in ("c/c_mask.nii.gz", "c_mask.nii.gz", "c.nii.gz"):
+        (tmp_path / rel).write_bytes(b"")
+        assert find_mask(str(tmp_path), "c.nii.gz") == str(tmp_path / rel)
+    assert find_mask(str(tmp_path), "c.nii.gz", same_name=False) == str(tmp_path / "c_mask.nii.gz")
+    assert find_mask(str(tmp_path), "d.nii.gz") is None

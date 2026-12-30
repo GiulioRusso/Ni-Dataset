@@ -19,7 +19,10 @@ the suffix takes a NIfTI file or a folder. Update your imports and these argumen
 | `extract_annotations(saving_mode="slice"/"volume")` | `extraction_mode="slice"/"volume"`; `saving_mode="case"/"view"` is for folders only |
 | `extract_slices_dataset`, `extract_annotations_dataset`, `overlay_mask_on_volume_dataset` returning a count | a flat list of saved paths |
 | `dicom_to_nifti_dataset(root, out)` | `dicom_to_nifti(root, out, all_series=True)` |
+| `skull_CTA` mask `<case>_skulled_mask.nii.gz` | `<case>_mask.nii.gz` |
 
+- A scan's mask is also looked up as `<case>/<case>_mask.nii.gz` in the mask folder, so
+  `skull-strip` output can be passed to `register`.
 - Pipeline files use the same argument names (`nii_path`, `mask_path`, ...).
 - `compute_volume_statistics` and `compare_volumes` on folders need `output_path` and return the CSV path.
 - A folder input logs and skips a bad file; if every file fails, the first error is raised

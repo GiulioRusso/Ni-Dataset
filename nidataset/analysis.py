@@ -255,7 +255,8 @@ def compute_volume_statistics(
 
     ``nii_path`` may also be a folder: one row per file is written to ``output_path/volume_statistics.csv``
     and its path is returned. ``mask_path`` is then a folder of masks named like the scan or
-    ``<PREFIX>_mask.nii.gz``; scans without a mask are skipped with a warning. Files that fail are logged
+    ``<PREFIX>_mask.nii.gz`` (also in a
+    ``<PREFIX>/`` subfolder); scans without a mask are skipped with a warning. Files that fail are logged
     and skipped; if all fail, the first error is raised.
 
     :param output_path:
@@ -379,7 +380,7 @@ def split_dataset(
         subset and ``ratios`` apply to patients.
     :param mask_folder:
         Used with ``copy_files=True``: the matching mask (same filename or
-        ``<PREFIX>_mask.nii.gz``) is copied into ``<subset>/masks/``. A missing
+        ``<PREFIX>_mask.nii.gz``, also in ``<PREFIX>/``) is copied into ``<subset>/masks/``. A missing
         mask logs a warning.
 
     :returns:

@@ -66,10 +66,11 @@ nii to-dicom scan.nii.gz out/
 `<case>` is the file name without `.nii.gz`.
 
 - `apply-mask`, `stats`, `overlay` and `split --masks` pair a scan with the mask of the same file
-  name, else `<case>_mask.nii.gz`. `register` on a folder accepts only `<case>_mask.nii.gz`.
-- `brain-mask` writes `<case>_mask.nii.gz`. Other ops add their own suffix (`_masked`,
+  name, else `<case>_mask.nii.gz`, else `<case>/<case>_mask.nii.gz`. `register` on a folder skips the
+  same-name match.
+- `brain-mask` and `skull-strip` write `<case>_mask.nii.gz`. Other ops add their own suffix (`_masked`,
   `_resampled_spacing`, `_RAS`, ...), so rename before pairing again: a resampled
-  `x_mask.nii.gz` no longer ends in `_mask`, and `skull-strip` writes `<case>_skulled_mask.nii.gz`.
+  `x_mask.nii.gz` no longer ends in `_mask`. `skull-strip` also writes `<case>_skulled_clipped.nii.gz`.
 - Most folder ops write flat into the output folder. Only these take `saving_mode` (default
   `"case"`); the CLI does not expose it and uses `"case"`, except `resample --size` (`"folder"`):
 
@@ -89,6 +90,13 @@ A trailing `_bbox` is dropped from CSV names, not from the `<case>/` folder name
 ## Register CTA to a template
 
 `register` does not need FSL; `skull-strip` does. The preprocessing assumes CT intensities.
+Skull-strip masks go straight into `register` (with `saving_mode="folder"` pass `skull/masks/`):
+
+```bash
+nii skull-strip scans/ skull/
+nii register scans/ reg/ --mask skull/
+```
+
 Inputs for the other two must be `<case>_mask.nii.gz` and `<case>_bbox.nii.gz` (not `.nii`).
 One scan:
 
